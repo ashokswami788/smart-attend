@@ -24,7 +24,18 @@ const db = mysql.createPool({
 
   waitForConnections: true,
   connectionLimit: 10,
+  maxIdle: 10,
+  idleTimeout: 60000,
   queueLimit: 0,
+  connectTimeout: 20000,
+  enableKeepAlive: true,
+  keepAliveInitialDelay: 0,
+});
+
+db.on("connection", (connection) => {
+  connection.on("error", (err) => {
+    console.error("Database connection error:", err.message);
+  });
 });
 
 // Check database connection
