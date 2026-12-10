@@ -10,6 +10,7 @@ import {
   Clock,
   RefreshCw,
 } from "lucide-react";
+import API_BASE_URL from "../api";
 
 function LiveAttendance() {
   const location = useLocation();
@@ -28,14 +29,27 @@ function LiveAttendance() {
   const [lastUpdated, setLastUpdated] = useState(null);
   const [error, setError] = useState("");
 
+  const token = sessionStorage.getItem("token");
+
   const fetchAttendance = useCallback(async () => {
     if (!sessionId) {
       return;
     }
 
+    if (!token) {
+      setError("Please login again.");
+      setLoading(false);
+      return;
+    }
+
     try {
       const response = await fetch(
-        `http://localhost:5000/api/attendance/session/${sessionId}`
+        `${API_BASE_URL}/api/attendance/session/${sessionId}`,
+        {
+          headers: {
+            Authorization: `Bearer ${token}`,
+          },
+        }
       );
 
       const data = await response.json();
@@ -54,7 +68,7 @@ function LiveAttendance() {
     } finally {
       setLoading(false);
     }
-  }, [sessionId]);
+  }, [sessionId, token]);
 
   useEffect(() => {
     const initialFetch = setTimeout(() => {
@@ -245,11 +259,7 @@ function LiveAttendance() {
                   Subject
                 </span>
 
-                <strong
-                  style={{
-                    color: "#0f172a",
-                  }}
-                >
+                <strong style={{ color: "#0f172a" }}>
                   {subject}
                 </strong>
               </div>
@@ -276,11 +286,7 @@ function LiveAttendance() {
                   Section
                 </span>
 
-                <strong
-                  style={{
-                    color: "#0f172a",
-                  }}
-                >
+                <strong style={{ color: "#0f172a" }}>
                   {section}
                 </strong>
               </div>
@@ -293,10 +299,7 @@ function LiveAttendance() {
                 gap: "12px",
               }}
             >
-              <CalendarDays
-                size={20}
-                color="#475569"
-              />
+              <CalendarDays size={20} color="#475569" />
 
               <div>
                 <span
@@ -310,11 +313,7 @@ function LiveAttendance() {
                   Date
                 </span>
 
-                <strong
-                  style={{
-                    color: "#0f172a",
-                  }}
-                >
+                <strong style={{ color: "#0f172a" }}>
                   {date}
                 </strong>
               </div>
@@ -341,11 +340,7 @@ function LiveAttendance() {
                   Timing
                 </span>
 
-                <strong
-                  style={{
-                    color: "#0f172a",
-                  }}
-                >
+                <strong style={{ color: "#0f172a" }}>
                   {startTime} – {endTime}
                 </strong>
               </div>
@@ -386,10 +381,7 @@ function LiveAttendance() {
                 justifyContent: "center",
               }}
             >
-              <CheckCircle
-                size={26}
-                color="#16a34a"
-              />
+              <CheckCircle size={26} color="#16a34a" />
             </div>
 
             <div>
@@ -495,9 +487,7 @@ function LiveAttendance() {
               <Users
                 size={45}
                 color="#94a3b8"
-                style={{
-                  marginBottom: "12px",
-                }}
+                style={{ marginBottom: "12px" }}
               />
 
               <h3

@@ -1,5 +1,6 @@
+
 import { useEffect, useState } from "react";
-import { Link, useParams } from "react-router-dom";
+import { Link, useParams, useNavigate } from "react-router-dom";
 import {
   ArrowLeft,
   User,
@@ -9,9 +10,11 @@ import {
   GraduationCap,
   Layers,
 } from "lucide-react";
+import API_BASE_URL from "../api";
 
 function StudentDetails() {
   const { studentId } = useParams();
+  const navigate = useNavigate();
 
   const [student, setStudent] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -20,8 +23,20 @@ function StudentDetails() {
   useEffect(() => {
     const fetchStudent = async () => {
       try {
+        const token = sessionStorage.getItem("token");
+
+        if (!token) {
+          navigate("/login");
+          return;
+        }
+
         const response = await fetch(
-          `http://localhost:5000/api/teacher/student/${studentId}`
+          `${API_BASE_URL}/api/teacher/student/${studentId}`,
+          {
+            headers: {
+              Authorization: `Bearer ${token}`,
+            },
+          }
         );
 
         const data = await response.json();
@@ -42,7 +57,7 @@ function StudentDetails() {
     };
 
     fetchStudent();
-  }, [studentId]);
+  }, [studentId, navigate]);
 
   if (loading) {
     return (

@@ -11,6 +11,7 @@ import {
   CalendarDays,
 } from "lucide-react";
 import { Html5Qrcode } from "html5-qrcode";
+import API_BASE_URL from "../api";
 
 function ScanQR() {
   const scannerRef = useRef(null);
@@ -105,8 +106,20 @@ function ScanQR() {
           */
 
           try {
+            const token = sessionStorage.getItem("token");
+
+            if (!token) {
+              setError("Please login first.");
+              return;
+            }
+
             const response = await fetch(
-              `http://localhost:5000/api/sessions/${sessionId}`
+              `${API_BASE_URL}/api/sessions/${sessionId}`,
+              {
+                headers: {
+                  Authorization: `Bearer ${token}`,
+                },
+              }
             );
 
             const data = await response.json();
@@ -165,12 +178,13 @@ function ScanQR() {
 
     // Get the logged-in user from this browser tab
     const savedUser = sessionStorage.getItem("user");
+    const token = sessionStorage.getItem("token");
 
     const user = savedUser
       ? JSON.parse(savedUser)
       : null;
 
-    if (!user) {
+    if (!user || !token) {
       setError("Please login first.");
       return;
     }
@@ -184,11 +198,12 @@ function ScanQR() {
 
     try {
       const response = await fetch(
-        "http://localhost:5000/api/attendance",
+        `${API_BASE_URL}/api/attendance`,
         {
           method: "POST",
           headers: {
             "Content-Type": "application/json",
+            Authorization: `Bearer ${token}`,
           },
           body: JSON.stringify({
             session_id: sessionData.sessionId,

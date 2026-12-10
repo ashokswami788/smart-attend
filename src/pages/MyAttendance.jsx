@@ -7,6 +7,7 @@ import {
   XCircle,
   CalendarCheck,
 } from "lucide-react";
+import API_BASE_URL from "../api";
 
 function MyAttendance() {
   const [attendance, setAttendance] = useState([]);
@@ -15,7 +16,15 @@ function MyAttendance() {
 
   useEffect(() => {
     const fetchAttendance = async () => {
-      const user = JSON.parse(sessionStorage.getItem("user"));
+      let user;
+
+      try {
+        user = JSON.parse(sessionStorage.getItem("user"));
+      } catch {
+        setError("Please login again.");
+        setLoading(false);
+        return;
+      }
 
       if (!user) {
         setError("Please login first.");
@@ -25,7 +34,7 @@ function MyAttendance() {
 
       try {
         const response = await fetch(
-          `http://localhost:5000/api/attendance/student/${user.id}/details`
+          `${API_BASE_URL}/api/attendance/student/${user.id}/details`
         );
 
         const data = await response.json();
@@ -110,8 +119,7 @@ function MyAttendance() {
       return "";
     }
 
-    const [year, month, day] =
-      dateString.split("-");
+    const [year, month, day] = dateString.split("-");
 
     const date = new Date(
       Number(year),
@@ -137,8 +145,7 @@ function MyAttendance() {
       return "";
     }
 
-    const [hours, minutes] =
-      timeString.split(":");
+    const [hours, minutes] = timeString.split(":");
 
     const date = new Date();
 
@@ -158,12 +165,10 @@ function MyAttendance() {
 
   return (
     <div className="attendance-page">
-
       <div className="attendance-container">
 
         {/* Header */}
         <div className="attendance-header">
-
           <Link
             to="/student"
             className="attendance-back"
@@ -178,7 +183,6 @@ function MyAttendance() {
             View your attendance record and
             subject-wise performance.
           </p>
-
         </div>
 
         {/* Loading */}
@@ -211,12 +215,9 @@ function MyAttendance() {
 
         {!loading && !error && (
           <>
-
             {/* Overall Attendance */}
             <div className="overall-card">
-
               <div>
-
                 <p>Overall Attendance</p>
 
                 <h2>
@@ -227,32 +228,24 @@ function MyAttendance() {
                   {totalPresent} classes attended
                   out of {totalClasses}
                 </span>
-
               </div>
 
               <div className="attendance-circle">
-
                 <span>
                   {overallPercentage}%
                 </span>
-
               </div>
-
             </div>
 
             {/* Subject Attendance */}
             <section className="attendance-section">
-
               <div className="section-title">
-
                 <h2>
                   Subject-wise Attendance
                 </h2>
-
               </div>
 
               {subjects.length === 0 ? (
-
                 <div
                   style={{
                     padding: "30px",
@@ -262,35 +255,23 @@ function MyAttendance() {
                 >
                   No attendance records found.
                 </div>
-
               ) : (
-
                 <div className="attendance-table">
-
                   <div className="table-header">
-
                     <span>Subject</span>
-
                     <span>Present</span>
-
                     <span>Absent</span>
-
                     <span>Attendance</span>
-
                   </div>
 
                   {subjects.map((subject) => {
-
                     const total =
-                      subject.present +
-                      subject.absent;
+                      subject.present + subject.absent;
 
                     const percentage =
                       total > 0
                         ? Math.round(
-                            (subject.present /
-                              total) *
-                              100
+                            (subject.present / total) * 100
                           )
                         : 0;
 
@@ -299,10 +280,7 @@ function MyAttendance() {
                         className="table-row"
                         key={subject.code}
                       >
-
-                        <span>
-                          {subject.name}
-                        </span>
+                        <span>{subject.name}</span>
 
                         <span className="present-text">
                           {subject.present}
@@ -321,30 +299,20 @@ function MyAttendance() {
                         >
                           {percentage}%
                         </span>
-
                       </div>
                     );
                   })}
-
                 </div>
-
               )}
-
             </section>
 
             {/* Recent Attendance */}
             <section className="attendance-section">
-
               <div className="section-title">
-
-                <h2>
-                  Recent Attendance
-                </h2>
-
+                <h2>Recent Attendance</h2>
               </div>
 
               {attendance.length === 0 ? (
-
                 <div
                   style={{
                     padding: "30px",
@@ -354,124 +322,84 @@ function MyAttendance() {
                 >
                   No attendance records found.
                 </div>
-
               ) : (
-
                 <div className="recent-list">
+                  {attendance.slice(0, 5).map((record) => {
+                    const isPresent =
+                      record.status === "Present";
 
-                  {attendance
-                    .slice(0, 5)
-                    .map((record) => {
-
-                      const isPresent =
-                        record.status ===
-                        "Present";
-
-                      return (
+                    return (
+                      <div
+                        className="recent-item"
+                        key={record.session_id}
+                      >
                         <div
-                          className="recent-item"
-                          key={record.session_id}
+                          className={
+                            isPresent
+                              ? "recent-icon present-icon"
+                              : "recent-icon absent-icon"
+                          }
                         >
-
-                          <div
-                            className={
-                              isPresent
-                                ? "recent-icon present-icon"
-                                : "recent-icon absent-icon"
-                            }
-                          >
-
-                            {isPresent ? (
-                              <CheckCircle
-                                size={22}
-                              />
-                            ) : (
-                              <XCircle
-                                size={22}
-                              />
-                            )}
-
-                          </div>
-
-                          <div>
-
-                            <h3>
-                              {record.subject_name}
-                            </h3>
-
-                            <p>
-                              {formatDate(
-                                record.class_date
-                              )}
-
-                              {" • "}
-
-                              {formatTime(
-                                record.start_time
-                              )}
-                            </p>
-
-                          </div>
-
-                          <span
-                            className={
-                              isPresent
-                                ? "recent-status present-status"
-                                : "recent-status absent-status"
-                            }
-                          >
-                            {record.status}
-                          </span>
-
+                          {isPresent ? (
+                            <CheckCircle size={22} />
+                          ) : (
+                            <XCircle size={22} />
+                          )}
                         </div>
-                      );
-                    })}
 
+                        <div>
+                          <h3>
+                            {record.subject_name}
+                          </h3>
+
+                          <p>
+                            {formatDate(record.class_date)}
+                            {" • "}
+                            {formatTime(record.start_time)}
+                          </p>
+                        </div>
+
+                        <span
+                          className={
+                            isPresent
+                              ? "recent-status present-status"
+                              : "recent-status absent-status"
+                          }
+                        >
+                          {record.status}
+                        </span>
+                      </div>
+                    );
+                  })}
                 </div>
-
               )}
-
             </section>
 
             {/* Attendance Reminder */}
             <div className="attendance-warning-box">
-
               <CalendarCheck size={24} />
 
               <div>
-
-                <h3>
-                  Attendance Reminder
-                </h3>
+                <h3>Attendance Reminder</h3>
 
                 {overallPercentage < 75 ? (
-
                   <p>
-                    Your overall attendance is
-                    currently below 75%. Try to
-                    attend upcoming classes
+                    Your overall attendance is currently
+                    below 75%. Try to attend upcoming
+                    classes regularly.
+                  </p>
+                ) : (
+                  <p>
+                    Your overall attendance is currently
+                    above 75%. Keep attending classes
                     regularly.
                   </p>
-
-                ) : (
-
-                  <p>
-                    Your overall attendance is
-                    currently above 75%. Keep
-                    attending classes regularly.
-                  </p>
-
                 )}
-
               </div>
-
             </div>
-
           </>
         )}
-
       </div>
-
     </div>
   );
 }

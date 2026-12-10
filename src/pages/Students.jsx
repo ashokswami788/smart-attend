@@ -1,3 +1,4 @@
+
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import {
@@ -6,6 +7,7 @@ import {
   Search,
   Mail,
 } from "lucide-react";
+import API_BASE_URL from "../api";
 
 function Students() {
   const [students, setStudents] = useState([]);
@@ -22,7 +24,10 @@ function Students() {
         const storedUser =
           sessionStorage.getItem("user");
 
-        if (!storedUser) {
+        const token =
+          sessionStorage.getItem("token");
+
+        if (!storedUser || !token) {
           setError("Please login first.");
           setLoading(false);
           return;
@@ -39,7 +44,12 @@ function Students() {
         }
 
         const response = await fetch(
-          `http://localhost:5000/api/teacher/students/${user.id}`
+          `${API_BASE_URL}/api/teacher/students/${user.id}`,
+          {
+            headers: {
+              Authorization: `Bearer ${token}`,
+            },
+          }
         );
 
         const data = await response.json();
@@ -260,8 +270,7 @@ function Students() {
                       {(student.name || "S")
                         .split(" ")
                         .map(
-                          (word) =>
-                            word[0]
+                          (word) => word[0]
                         )
                         .join("")
                         .toUpperCase()}
@@ -291,8 +300,7 @@ function Students() {
 
                   <span
                     className={
-                      student.attendance >=
-                      75
+                      student.attendance >= 75
                         ? "attendance-good"
                         : "attendance-warning"
                     }

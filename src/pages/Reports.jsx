@@ -9,6 +9,7 @@ import {
   XCircle,
   AlertTriangle,
 } from "lucide-react";
+import API_BASE_URL from "../api";
 
 function Reports() {
   const [loading, setLoading] = useState(true);
@@ -61,7 +62,10 @@ function Reports() {
       const savedUser =
         sessionStorage.getItem("user");
 
-      if (!savedUser) {
+      const token =
+        sessionStorage.getItem("token");
+
+      if (!savedUser || !token) {
         setError("Please login again.");
         setLoading(false);
         return;
@@ -78,6 +82,7 @@ function Reports() {
         );
 
         sessionStorage.removeItem("user");
+        sessionStorage.removeItem("token");
 
         setError("Please login again.");
         setLoading(false);
@@ -107,7 +112,12 @@ function Reports() {
       */
 
       const studentsResponse = await fetch(
-        `http://localhost:5000/api/teacher/students/${user.id}`
+        `${API_BASE_URL}/api/teacher/students/${user.id}`,
+        {
+          headers: {
+            Authorization: `Bearer ${token}`,
+          },
+        }
       );
 
       if (!studentsResponse.ok) {
@@ -126,7 +136,12 @@ function Reports() {
       */
 
       const sessionsResponse = await fetch(
-        "http://localhost:5000/api/check-sessions"
+        `${API_BASE_URL}/api/check-sessions`,
+        {
+          headers: {
+            Authorization: `Bearer ${token}`,
+          },
+        }
       );
 
       if (!sessionsResponse.ok) {
@@ -191,7 +206,12 @@ function Reports() {
               try {
                 const detailsResponse =
                   await fetch(
-                    `http://localhost:5000/api/sessions/${session.id}`
+                    `${API_BASE_URL}/api/sessions/${session.id}`,
+                    {
+                      headers: {
+                        Authorization: `Bearer ${token}`,
+                      },
+                    }
                   );
 
                 if (
@@ -218,7 +238,12 @@ function Reports() {
               try {
                 const attendanceResponse =
                   await fetch(
-                    `http://localhost:5000/api/attendance/session/${session.id}`
+                    `${API_BASE_URL}/api/attendance/session/${session.id}`,
+                    {
+                      headers: {
+                        Authorization: `Bearer ${token}`,
+                      },
+                    }
                   );
 
                 if (

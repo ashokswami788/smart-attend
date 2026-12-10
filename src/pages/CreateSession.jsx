@@ -1,3 +1,4 @@
+
 import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import {
@@ -9,6 +10,7 @@ import {
   Timer,
   Play,
 } from "lucide-react";
+import API_BASE_URL from "../api";
 
 function CreateSession() {
   const navigate = useNavigate();
@@ -28,8 +30,11 @@ function CreateSession() {
       sessionStorage.getItem("user")
     );
 
-    if (!user) {
+    const token = sessionStorage.getItem("token");
+
+    if (!user || !token) {
       alert("Please login first.");
+      navigate("/login");
       return;
     }
 
@@ -47,11 +52,12 @@ function CreateSession() {
 
     try {
       const response = await fetch(
-        "http://localhost:5000/api/sessions",
+        `${API_BASE_URL}/api/sessions`,
         {
           method: "POST",
           headers: {
             "Content-Type": "application/json",
+            Authorization: `Bearer ${token}`,
           },
           body: JSON.stringify(sessionData),
         }

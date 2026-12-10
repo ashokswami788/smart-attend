@@ -11,6 +11,7 @@ import {
   XCircle,
   Clock,
 } from "lucide-react";
+import API_BASE_URL from "../api";
 
 function StudentDashboard() {
   const navigate = useNavigate();
@@ -30,6 +31,8 @@ function StudentDashboard() {
     }
   });
 
+  const token = sessionStorage.getItem("token");
+
   const [attendanceData, setAttendanceData] =
     useState([]);
 
@@ -43,16 +46,19 @@ function StudentDashboard() {
   */
 
   useEffect(() => {
-    if (!user?.id) {
-      const timeout = setTimeout(() => {
-        setLoading(false);
-      }, 0);
-
-      return () => clearTimeout(timeout);
+    if (!user?.id || !token) {
+      setLoading(false);
+      navigate("/login");
+      return;
     }
 
     fetch(
-      `http://localhost:5000/api/attendance/student/${user.id}/details`
+      `${API_BASE_URL}/api/attendance/student/${user.id}/details`,
+      {
+        headers: {
+          Authorization: `Bearer ${token}`,
+        },
+      }
     )
       .then(async (response) => {
         const data = await response.json();
@@ -120,7 +126,7 @@ function StudentDashboard() {
         setAttendanceData([]);
         setLoading(false);
       });
-  }, [user?.id]);
+  }, [user?.id, token, navigate]);
 
   /*
   ==================================================
@@ -145,6 +151,7 @@ function StudentDashboard() {
 
   const handleLogout = () => {
     sessionStorage.removeItem("user");
+    sessionStorage.removeItem("token");
     navigate("/login");
   };
 
@@ -327,11 +334,6 @@ function StudentDashboard() {
   */
 
   const getClassStatus = (record) => {
-    /*
-    If attendance is already marked,
-    show Present.
-    */
-
     if (
       record.status === "Present"
     ) {
@@ -350,17 +352,9 @@ function StudentDashboard() {
         record.end_time
       );
 
-    /*
-    Class hasn't started yet
-    */
-
     if (now < classStart) {
       return "pending";
     }
-
-    /*
-    Class is currently running
-    */
 
     if (
       now >= classStart &&
@@ -368,10 +362,6 @@ function StudentDashboard() {
     ) {
       return "pending";
     }
-
-    /*
-    Class has ended without attendance
-    */
 
     return "absent";
   };
@@ -496,8 +486,6 @@ function StudentDashboard() {
 
         </nav>
 
-        {/* Logout */}
-
         <button
           onClick={handleLogout}
           className="sidebar-link logout"
@@ -519,8 +507,6 @@ function StudentDashboard() {
 
       <main className="dashboard-main">
 
-        {/* Header */}
-
         <header className="dashboard-header">
 
           <div>
@@ -536,19 +522,13 @@ function StudentDashboard() {
 
           </div>
 
-          {/* Dynamic Avatar */}
-
           <div className="student-avatar">
             {initials}
           </div>
 
         </header>
 
-        {/* Statistics */}
-
         <section className="stats-grid">
-
-          {/* Present */}
 
           <div className="stat-card">
 
@@ -568,8 +548,6 @@ function StudentDashboard() {
 
           </div>
 
-          {/* Absent */}
-
           <div className="stat-card">
 
             <div className="stat-icon red">
@@ -587,8 +565,6 @@ function StudentDashboard() {
             </div>
 
           </div>
-
-          {/* Attendance */}
 
           <div className="stat-card">
 
@@ -609,8 +585,6 @@ function StudentDashboard() {
           </div>
 
         </section>
-
-        {/* Today's Classes */}
 
         <section className="dashboard-section">
 
@@ -703,8 +677,6 @@ function StudentDashboard() {
           )}
 
         </section>
-
-        {/* Quick Action */}
 
         <section className="quick-action">
 

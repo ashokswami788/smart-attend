@@ -10,9 +10,11 @@ import {
   Calendar,
   Save,
 } from "lucide-react";
+import API_BASE_URL from "../api";
 
 function StudentProfile() {
   const savedUser = sessionStorage.getItem("user");
+  const token = sessionStorage.getItem("token");
 
   let loggedInUser = null;
 
@@ -42,16 +44,19 @@ function StudentProfile() {
   */
 
   useEffect(() => {
-    if (!loggedInUser?.id) {
-      const timeout = setTimeout(() => {
-        setLoading(false);
-      }, 0);
-
-      return () => clearTimeout(timeout);
+    if (!loggedInUser?.id || !token) {
+      setError("Please log in to view your profile.");
+      setLoading(false);
+      return;
     }
 
     fetch(
-      `http://localhost:5000/api/student/profile/${loggedInUser.id}`
+      `${API_BASE_URL}/api/student/profile/${loggedInUser.id}`,
+      {
+        headers: {
+          Authorization: `Bearer ${token}`,
+        },
+      }
     )
       .then(async (response) => {
         const data = await response.json();
@@ -97,7 +102,7 @@ function StudentProfile() {
 
         setLoading(false);
       });
-  }, [loggedInUser?.id]);
+  }, [loggedInUser?.id, token]);
 
   /*
   ==================================================
@@ -110,6 +115,11 @@ function StudentProfile() {
 
     setError("");
     setSuccess("");
+
+    if (!loggedInUser?.id || !token) {
+      setError("Please log in again.");
+      return;
+    }
 
     if (
       !rollNumber.trim() ||
@@ -127,12 +137,13 @@ function StudentProfile() {
 
     try {
       const response = await fetch(
-        `http://localhost:5000/api/student/profile/${loggedInUser.id}`,
+        `${API_BASE_URL}/api/student/profile/${loggedInUser.id}`,
         {
           method: "PUT",
 
           headers: {
             "Content-Type": "application/json",
+            Authorization: `Bearer ${token}`,
           },
 
           body: JSON.stringify({
@@ -157,7 +168,12 @@ function StudentProfile() {
       */
 
       const profileResponse = await fetch(
-        `http://localhost:5000/api/student/profile/${loggedInUser.id}`
+        `${API_BASE_URL}/api/student/profile/${loggedInUser.id}`,
+        {
+          headers: {
+            Authorization: `Bearer ${token}`,
+          },
+        }
       );
 
       const profileData =
@@ -288,12 +304,6 @@ function StudentProfile() {
         </div>
 
         {!isProfileComplete ? (
-          /*
-          ==============================================
-          COMPLETE PROFILE
-          ==============================================
-          */
-
           <section className="profile-card">
 
             <h2>Complete Your Profile</h2>
@@ -325,11 +335,12 @@ function StudentProfile() {
               </p>
             )}
 
-            <form className="profile-completion-form" onSubmit={handleSubmit}>
+            <form
+              className="profile-completion-form"
+              onSubmit={handleSubmit}
+            >
 
               <div className="profile-grid">
-
-                {/* Full Name */}
 
                 <div className="profile-field">
 
@@ -344,8 +355,6 @@ function StudentProfile() {
 
                 </div>
 
-                {/* Email */}
-
                 <div className="profile-field">
 
                   <div className="profile-field-icon">
@@ -358,8 +367,6 @@ function StudentProfile() {
                   </div>
 
                 </div>
-
-                {/* Section */}
 
                 <div className="profile-field">
 
@@ -374,8 +381,6 @@ function StudentProfile() {
 
                 </div>
 
-                {/* Roll Number */}
-
                 <div className="profile-form-field">
 
                   <label htmlFor="rollNumber">
@@ -387,17 +392,13 @@ function StudentProfile() {
                     type="text"
                     value={rollNumber}
                     onChange={(event) =>
-                      setRollNumber(
-                        event.target.value
-                      )
+                      setRollNumber(event.target.value)
                     }
                     placeholder="Enter your roll number"
                     required
                   />
 
                 </div>
-
-                {/* Branch */}
 
                 <div className="profile-form-field">
 
@@ -409,9 +410,7 @@ function StudentProfile() {
                     id="branch"
                     value={branch}
                     onChange={(event) =>
-                      setBranch(
-                        event.target.value
-                      )
+                      setBranch(event.target.value)
                     }
                     required
                   >
@@ -442,8 +441,6 @@ function StudentProfile() {
 
                 </div>
 
-                {/* Semester */}
-
                 <div className="profile-form-field">
 
                   <label htmlFor="semester">
@@ -454,9 +451,7 @@ function StudentProfile() {
                     id="semester"
                     value={semester}
                     onChange={(event) =>
-                      setSemester(
-                        event.target.value
-                      )
+                      setSemester(event.target.value)
                     }
                     required
                   >
@@ -464,37 +459,14 @@ function StudentProfile() {
                       Select Semester
                     </option>
 
-                    <option value="1">
-                      1st Semester
-                    </option>
-
-                    <option value="2">
-                      2nd Semester
-                    </option>
-
-                    <option value="3">
-                      3rd Semester
-                    </option>
-
-                    <option value="4">
-                      4th Semester
-                    </option>
-
-                    <option value="5">
-                      5th Semester
-                    </option>
-
-                    <option value="6">
-                      6th Semester
-                    </option>
-
-                    <option value="7">
-                      7th Semester
-                    </option>
-
-                    <option value="8">
-                      8th Semester
-                    </option>
+                    <option value="1">1st Semester</option>
+                    <option value="2">2nd Semester</option>
+                    <option value="3">3rd Semester</option>
+                    <option value="4">4th Semester</option>
+                    <option value="5">5th Semester</option>
+                    <option value="6">6th Semester</option>
+                    <option value="7">7th Semester</option>
+                    <option value="8">8th Semester</option>
 
                   </select>
 
@@ -519,11 +491,6 @@ function StudentProfile() {
           </section>
 
         ) : (
-          /*
-          ==============================================
-          NORMAL PROFILE
-          ==============================================
-          */
 
           <>
 
@@ -534,89 +501,65 @@ function StudentProfile() {
               <div className="profile-grid">
 
                 <div className="profile-field">
-
                   <div className="profile-field-icon">
                     <User size={19} />
                   </div>
-
                   <div>
                     <span>Full Name</span>
                     <strong>{name}</strong>
                   </div>
-
                 </div>
 
                 <div className="profile-field">
-
                   <div className="profile-field-icon">
                     <Mail size={19} />
                   </div>
-
                   <div>
                     <span>Email</span>
                     <strong>{email}</strong>
                   </div>
-
                 </div>
 
                 <div className="profile-field">
-
                   <div className="profile-field-icon">
                     <Hash size={19} />
                   </div>
-
                   <div>
                     <span>Roll Number</span>
-                    <strong>
-                      {profile.roll_number}
-                    </strong>
+                    <strong>{profile.roll_number}</strong>
                   </div>
-
                 </div>
 
                 <div className="profile-field">
-
                   <div className="profile-field-icon">
                     <GraduationCap size={19} />
                   </div>
-
                   <div>
                     <span>Branch</span>
-                    <strong>
-                      {profile.branch}
-                    </strong>
+                    <strong>{profile.branch}</strong>
                   </div>
-
                 </div>
 
                 <div className="profile-field">
-
                   <div className="profile-field-icon">
                     <Calendar size={19} />
                   </div>
-
                   <div>
                     <span>Semester</span>
                     <strong>
                       {profile.semester}th Semester
                     </strong>
                   </div>
-
                 </div>
 
                 <div className="profile-field">
-
                   <div className="profile-field-icon">
                     <GraduationCap size={19} />
                   </div>
-
                   <div>
                     <span>Section</span>
-                    <strong>
-                      {section}
-                    </strong>
+                    <strong>{section}</strong>
                   </div>
-
                 </div>
 
               </div>

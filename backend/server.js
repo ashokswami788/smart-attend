@@ -1,4 +1,6 @@
 
+const jwt = require("jsonwebtoken");
+const bcrypt = require("bcryptjs");
 const express = require("express");
 const cors = require("cors");
 const mysql = require("mysql2");
@@ -14,61 +16,123 @@ const db = mysql.createConnection({
   user: process.env.DB_USER,
   password: process.env.DB_PASSWORD,
   database: process.env.DB_NAME,
-  port: process.env.DB_PORT,
+  port: Number(process.env.DB_PORT),
+  ssl: {
+    minVersion: "TLSv1.2",
+  },
 });
 
 db.connect((err) => {
   if (err) {
-    console.error(
-      "MySQL connection failed:",
-      err.message
-    );
+    console.error("MySQL connection failed:", err.message);
     return;
   }
 
   console.log("MySQL connected successfully!");
 });
 
+/*
+==================================================
+JWT AUTHENTICATION MIDDLEWARE
+==================================================
+*/
+
+function authenticateToken(req, res, next) {
+  const authHeader = req.headers.authorization;
+
+  if (!authHeader || !authHeader.startsWith("Bearer ")) {
+    return res.status(401).json({
+      message: "Authentication token is required",
+    });
+  }
+
+  const token = authHeader.split(" ")[1];
+
+  if (!process.env.JWT_SECRET) {
+    return res.status(500).json({
+      message: "Authentication configuration error",
+    });
+  }
+
+  jwt.verify(token, process.env.JWT_SECRET, (err, decoded) => {
+    if (err) {
+      return res.status(403).json({
+        message: "Invalid or expired token",
+      });
+    }
+
+    req.user = decoded;
+    next();
+  });
+}
+
+/*
+==================================================
+ROLE AUTHORIZATION MIDDLEWARE
+==================================================
+*/
+
+function authorizeRole(...allowedRoles) {
+  return (req, res, next) => {
+    if (!req.user || !allowedRoles.includes(req.user.role)) {
+      return res.status(403).json({
+        message: "You are not authorized to access this resource",
+      });
+    }
+
+    next();
+  };
+}
+
+/*
+==================================================
+VERIFY USER ID FROM JWT
+==================================================
+*/
+
+function authorizeOwnId(paramName) {
+  return (req, res, next) => {
+    if (
+      !req.user ||
+      Number(req.params[paramName]) !== Number(req.user.id)
+    ) {
+      return res.status(403).json({
+        message: "You are not authorized to access this account",
+      });
+    }
+
+    next();
+  };
+}
+
+/*
+==================================================
+VERIFY TEACHER ID FROM JWT
+==================================================
+*/
+
+function authorizeTeacherId(req, res, next) {
+  if (
+    !req.user ||
+    req.user.role !== "teacher" ||
+    Number(req.params.teacherId) !== Number(req.user.id)
+  ) {
+    return res.status(403).json({
+      message: "You are not authorized to access this teacher account",
+    });
+  }
+
+  next();
+}
+
+/*
+==================================================
+HOME
+==================================================
+*/
+
 app.get("/", (req, res) => {
   res.send("SmartAttend Backend is running!");
-});
-
-app.get("/api/users", (req, res) => {
-  const sql = "SELECT * FROM users";
-
-  db.query(sql, (err, results) => {
-    if (err) {
-      console.error(err);
-
-      return res.status(500).json({
-        message: "Database error",
-      });
-    }
-
-    res.json(results);
-  });
-});
-
-app.get("/api/db-info", (req, res) => {
-  const sql = `
-    SELECT
-      DATABASE() AS database_name,
-      @@hostname AS hostname,
-      @@port AS port,
-      @@datadir AS data_directory
-  `;
-
-  db.query(sql, (err, results) => {
-    if (err) {
-      console.error(err);
-
-      return res.status(500).json({
-        message: "Database error",
-      });
-    }
-
-    res.json(results[0]);
-  });
 });
 
 /*
@@ -77,7 +141,7 @@ REGISTER
 ==================================================
 */
 
-app.post("/api/register", (req, res) => {
+app.post("/api/register", async (req, res) => {
   const {
     name,
     email,
@@ -98,49 +162,67 @@ app.post("/api/register", (req, res) => {
     });
   }
 
-  const userSection =
-    role === "student" ? section : null;
+  if (!["student", "teacher"].includes(role)) {
+    return res.status(400).json({
+      message: "Invalid account type",
+    });
+  }
 
-  const sql = `
-    INSERT INTO users
-    (
-      name,
-      email,
-      password,
-      role,
-      section
-    )
-    VALUES (?, ?, ?, ?, ?)
-  `;
+  try {
+    const hashedPassword = await bcrypt.hash(password, 10);
 
-  db.query(
-    sql,
-    [
-      name,
-      email,
-      password,
-      role,
-      userSection,
-    ],
-    (err, result) => {
-      if (err) {
-        console.error(
-          "Registration error:",
-          err
-        );
+    const userSection =
+      role === "student" ? section : null;
 
-        return res.status(500).json({
-          message: "Registration failed",
-          error: err.message,
+    const sql = `
+      INSERT INTO users
+      (
+        name,
+        email,
+        password,
+        role,
+        section
+      )
+      VALUES (?, ?, ?, ?, ?)
+    `;
+
+    db.query(
+      sql,
+      [
+        name,
+        email,
+        hashedPassword,
+        role,
+        userSection,
+      ],
+      (err, result) => {
+        if (err) {
+          console.error("Registration error:", err);
+
+          if (err.code === "ER_DUP_ENTRY") {
+            return res.status(409).json({
+              message: "Email is already registered",
+            });
+          }
+
+          return res.status(500).json({
+            message: "Registration failed",
+          });
+        }
+
+        res.status(201).json({
+          message: "User registered successfully",
+          userId: result.insertId,
         });
       }
+    );
+  } catch (err) {
+    console.error("Password hashing error:", err);
 
-      res.status(201).json({
-        message: "User registered successfully",
-        userId: result.insertId,
-      });
-    }
-  );
+    res.status(500).json({
+      message: "Registration failed",
+    });
+  }
 });
 
 /*
@@ -149,7 +231,7 @@ LOGIN
 ==================================================
 */
 
-app.post("/api/login", (req, res) => {
+app.post("/api/login", async (req, res) => {
   const {
     email,
     password,
@@ -166,42 +248,104 @@ app.post("/api/login", (req, res) => {
       id,
       name,
       email,
+      password,
       role,
       section,
       roll_number,
       branch,
       semester
     FROM users
-    WHERE email = ? AND password = ?
+    WHERE email = ?
   `;
 
-  db.query(
-    sql,
-    [email, password],
-    (err, results) => {
-      if (err) {
-        console.error(
-          "Login error:",
-          err
-        );
+  db.query(sql, [email], async (err, results) => {
+    if (err) {
+      console.error("Login error:", err);
 
-        return res.status(500).json({
-          message: "Login failed",
-        });
+      return res.status(500).json({
+        message: "Login failed",
+      });
+    }
+
+    if (results.length === 0) {
+      return res.status(401).json({
+        message: "Invalid email or password",
+      });
+    }
+
+    const user = results[0];
+
+    try {
+      const isBcryptHash =
+        /^\$2[aby]\$\d{2}\$/.test(user.password);
+
+      let passwordMatches = false;
+
+      if (isBcryptHash) {
+        passwordMatches = await bcrypt.compare(
+          password,
+          user.password
+        );
+      } else {
+        passwordMatches = password === user.password;
+
+        if (passwordMatches) {
+          const hashedPassword = await bcrypt.hash(
+            password,
+            10
+          );
+
+          await new Promise((resolve, reject) => {
+            db.query(
+              "UPDATE users SET password = ? WHERE id = ?",
+              [hashedPassword, user.id],
+              (updateErr) => {
+                if (updateErr) {
+                  return reject(updateErr);
+                }
+
+                resolve();
+              }
+            );
+          });
+        }
       }
 
-      if (results.length === 0) {
+      if (!passwordMatches) {
         return res.status(401).json({
           message: "Invalid email or password",
         });
       }
 
+      const {
+        password: storedPassword,
+        ...safeUser
+      } = user;
+
+      const token = jwt.sign(
+        {
+          id: user.id,
+          role: user.role,
+        },
+        process.env.JWT_SECRET,
+        {
+          expiresIn: "1d",
+        }
+      );
+
       res.json({
         message: "Login successful",
-        user: results[0],
+        user: safeUser,
+        token,
+      });
+    } catch (loginError) {
+      console.error("Password verification error:", loginError);
+
+      res.status(500).json({
+        message: "Login failed",
       });
     }
-  );
+  });
 });
 
 /*
@@ -216,8 +360,11 @@ GET STUDENT PROFILE
 
 app.get(
   "/api/student/profile/:studentId",
+  authenticateToken,
+  authorizeRole("student"),
+  authorizeOwnId("studentId"),
   (req, res) => {
-    const { studentId } = req.params;
+    const studentId = req.user.id;
 
     const sql = `
       SELECT
@@ -234,33 +381,25 @@ app.get(
         AND role = 'student'
     `;
 
-    db.query(
-      sql,
-      [studentId],
-      (err, results) => {
-        if (err) {
-          console.error(
-            "Student profile fetch error:",
-            err
-          );
+    db.query(sql, [studentId], (err, results) => {
+      if (err) {
+        console.error("Student profile fetch error:", err);
 
-          return res.status(500).json({
-            message:
-              "Failed to fetch student profile",
-          });
-        }
-
-        if (results.length === 0) {
-          return res.status(404).json({
-            message: "Student not found",
-          });
-        }
-
-        res.json({
-          profile: results[0],
+        return res.status(500).json({
+          message: "Failed to fetch student profile",
         });
       }
-    );
+
+      if (results.length === 0) {
+        return res.status(404).json({
+          message: "Student not found",
+        });
+      }
+
+      res.json({
+        profile: results[0],
+      });
+    });
   }
 );
 
@@ -270,8 +409,11 @@ UPDATE STUDENT PROFILE
 
 app.put(
   "/api/student/profile/:studentId",
+  authenticateToken,
+  authorizeRole("student"),
+  authorizeOwnId("studentId"),
   (req, res) => {
-    const { studentId } = req.params;
+    const studentId = req.user.id;
 
     const {
       roll_number,
@@ -279,14 +421,9 @@ app.put(
       semester,
     } = req.body;
 
-    if (
-      !roll_number ||
-      !branch ||
-      !semester
-    ) {
+    if (!roll_number || !branch || !semester) {
       return res.status(400).json({
-        message:
-          "Roll number, branch and semester are required",
+        message: "Roll number, branch and semester are required",
       });
     }
 
@@ -310,14 +447,10 @@ app.put(
       ],
       (err, result) => {
         if (err) {
-          console.error(
-            "Student profile update error:",
-            err
-          );
+          console.error("Student profile update error:", err);
 
           return res.status(500).json({
-            message:
-              "Failed to update student profile",
+            message: "Failed to update student profile",
           });
         }
 
@@ -328,8 +461,7 @@ app.put(
         }
 
         res.json({
-          message:
-            "Student profile updated successfully",
+          message: "Student profile updated successfully",
           profile: {
             roll_number,
             branch,
@@ -347,36 +479,33 @@ UPDATE STUDENT SECTION
 ==================================================
 */
 
-app.put("/api/users/:id/section", (req, res) => {
-  const { id } = req.params;
-  const { section } = req.body;
+app.put(
+  "/api/users/:id/section",
+  authenticateToken,
+  authorizeRole("teacher"),
+  (req, res) => {
+    const { id } = req.params;
+    const { section } = req.body;
 
-  if (!section) {
-    return res.status(400).json({
-      message: "Section is required",
-    });
-  }
+    if (!section) {
+      return res.status(400).json({
+        message: "Section is required",
+      });
+    }
 
-  const sql = `
-    UPDATE users
-    SET section = ?
-    WHERE id = ?
-      AND role = 'student'
-  `;
+    const sql = `
+      UPDATE users
+      SET section = ?
+      WHERE id = ?
+        AND role = 'student'
+    `;
 
-  db.query(
-    sql,
-    [section, id],
-    (err, result) => {
+    db.query(sql, [section, id], (err, result) => {
       if (err) {
-        console.error(
-          "Section update error:",
-          err
-        );
+        console.error("Section update error:", err);
 
         return res.status(500).json({
           message: "Failed to update section",
-          error: err.message,
         });
       }
 
@@ -387,14 +516,13 @@ app.put("/api/users/:id/section", (req, res) => {
       }
 
       res.json({
-        message:
-          "Student section updated successfully",
+        message: "Student section updated successfully",
         id: Number(id),
         section,
       });
-    }
-  );
-});
+    });
+  }
+);
 
 /*
 ==================================================
@@ -402,77 +530,77 @@ CREATE ATTENDANCE SESSION
 ==================================================
 */
 
-app.post("/api/sessions", (req, res) => {
-  const {
-    teacher_id,
-    subject_id,
-    section,
-    class_date,
-    start_time,
-    end_time,
-    qr_validity,
-  } = req.body;
-
-  if (
-    !teacher_id ||
-    !subject_id ||
-    !section ||
-    !class_date ||
-    !start_time ||
-    !end_time ||
-    !qr_validity
-  ) {
-    return res.status(400).json({
-      message: "All session fields are required",
-    });
-  }
-
-  const sql = `
-    INSERT INTO attendance_sessions
-    (
-      teacher_id,
-      subject_id,
-      section,
-      class_date,
-      start_time,
-      end_time,
-      qr_validity
-    )
-    VALUES (?, ?, ?, ?, ?, ?, ?)
-  `;
-
-  db.query(
-    sql,
-    [
-      teacher_id,
+app.post(
+  "/api/sessions",
+  authenticateToken,
+  authorizeRole("teacher"),
+  (req, res) => {
+    const {
       subject_id,
       section,
       class_date,
       start_time,
       end_time,
       qr_validity,
-    ],
-    (err, result) => {
-      if (err) {
-        console.error(
-          "Session creation error:",
-          err
-        );
+    } = req.body;
 
-        return res.status(500).json({
-          message:
-            "Failed to create attendance session",
-        });
-      }
+    const teacher_id = req.user.id;
 
-      res.status(201).json({
-        message:
-          "Attendance session created successfully",
-        sessionId: result.insertId,
+    if (
+      !subject_id ||
+      !section ||
+      !class_date ||
+      !start_time ||
+      !end_time ||
+      !qr_validity
+    ) {
+      return res.status(400).json({
+        message: "All session fields are required",
       });
     }
-  );
-});
+
+    const sql = `
+      INSERT INTO attendance_sessions
+      (
+        teacher_id,
+        subject_id,
+        section,
+        class_date,
+        start_time,
+        end_time,
+        qr_validity
+      )
+      VALUES (?, ?, ?, ?, ?, ?, ?)
+    `;
+
+    db.query(
+      sql,
+      [
+        teacher_id,
+        subject_id,
+        section,
+        class_date,
+        start_time,
+        end_time,
+        qr_validity,
+      ],
+      (err, result) => {
+        if (err) {
+          console.error("Session creation error:", err);
+
+          return res.status(500).json({
+            message: "Failed to create attendance session",
+          });
+        }
+
+        res.status(201).json({
+          message: "Attendance session created successfully",
+          sessionId: result.insertId,
+        });
+      }
+    );
+  }
+);
 
 /*
 ==================================================
@@ -480,61 +608,87 @@ GET ATTENDANCE SESSION BY ID
 ==================================================
 */
 
-app.get("/api/sessions/:id", (req, res) => {
-  const sessionId = req.params.id;
+app.get(
+  "/api/sessions/:id",
+  authenticateToken,
+  authorizeRole("student", "teacher"),
+  (req, res) => {
+    const sessionId = req.params.id;
 
-  const sql = `
-    SELECT
-      attendance_sessions.id,
-      attendance_sessions.teacher_id,
-      attendance_sessions.subject_id,
-      subjects.name AS subject_name,
-      subjects.code AS subject_code,
-      attendance_sessions.section,
-      attendance_sessions.class_date,
-      attendance_sessions.start_time,
-      attendance_sessions.end_time,
-      attendance_sessions.qr_validity,
-      attendance_sessions.created_at
+    const sql = `
+      SELECT
+        attendance_sessions.id,
+        attendance_sessions.teacher_id,
+        attendance_sessions.subject_id,
+        subjects.name AS subject_name,
+        subjects.code AS subject_code,
+        attendance_sessions.section,
+        attendance_sessions.class_date,
+        attendance_sessions.start_time,
+        attendance_sessions.end_time,
+        attendance_sessions.qr_validity,
+        attendance_sessions.created_at
 
-    FROM attendance_sessions
+      FROM attendance_sessions
 
-    INNER JOIN subjects
-      ON attendance_sessions.subject_id = subjects.id
+      INNER JOIN subjects
+        ON attendance_sessions.subject_id = subjects.id
 
-    WHERE attendance_sessions.id = ?
-  `;
+      WHERE attendance_sessions.id = ?
 
-  db.query(
-    sql,
-    [sessionId],
-    (err, results) => {
-      if (err) {
-        console.error(
-          "Session fetch error:",
-          err
-        );
+        AND (
+          (
+            ? = 'teacher'
+            AND attendance_sessions.teacher_id = ?
+          )
 
-        return res.status(500).json({
-          message:
-            "Failed to fetch attendance session",
+          OR
+
+          (
+            ? = 'student'
+            AND EXISTS (
+              SELECT 1
+              FROM users
+              WHERE users.id = ?
+                AND users.role = 'student'
+                AND users.section = attendance_sessions.section
+            )
+          )
+        )
+    `;
+
+    db.query(
+      sql,
+      [
+        sessionId,
+        req.user.role,
+        req.user.id,
+        req.user.role,
+        req.user.id,
+      ],
+      (err, results) => {
+        if (err) {
+          console.error("Session fetch error:", err);
+
+          return res.status(500).json({
+            message: "Failed to fetch attendance session",
+          });
+        }
+
+        if (results.length === 0) {
+          return res.status(404).json({
+            message: "Attendance session not found",
+          });
+        }
+
+        res.json({
+          message: "Session found",
+          session: results[0],
         });
       }
-
-      if (results.length === 0) {
-        return res.status(404).json({
-          message:
-            "Attendance session not found",
-        });
-      }
-
-      res.json({
-        message: "Session found",
-        session: results[0],
-      });
-    }
-  );
-});
+    );
+  }
+);
 
 /*
 ==================================================
@@ -542,216 +696,188 @@ MARK ATTENDANCE
 ==================================================
 */
 
-app.post("/api/attendance", (req, res) => {
-  const {
-    session_id,
-    student_id,
-  } = req.body;
+app.post(
+  "/api/attendance",
+  authenticateToken,
+  authorizeRole("student"),
+  (req, res) => {
+    const { session_id } = req.body;
 
-  if (!session_id || !student_id) {
-    return res.status(400).json({
-      message:
-        "Session ID and student ID are required",
-    });
-  }
+    // Student identity comes from the verified JWT.
+    const student_id = req.user.id;
 
-  const verificationSql = `
-    SELECT
-      attendance_sessions.id AS session_id,
-      attendance_sessions.section AS session_section,
+    if (!session_id) {
+      return res.status(400).json({
+        message: "Session ID is required",
+      });
+    }
 
-      DATE_FORMAT(
-        attendance_sessions.class_date,
-        '%Y-%m-%d'
-      ) AS class_date,
+    const verificationSql = `
+      SELECT
+        attendance_sessions.id AS session_id,
+        attendance_sessions.section AS session_section,
 
-      attendance_sessions.start_time,
-      attendance_sessions.end_time,
-      attendance_sessions.qr_validity,
-      attendance_sessions.created_at,
+        DATE_FORMAT(
+          attendance_sessions.class_date,
+          '%Y-%m-%d'
+        ) AS class_date,
 
-      users.id AS student_id,
-      users.section AS student_section,
-      users.role AS student_role
+        attendance_sessions.start_time,
+        attendance_sessions.end_time,
+        attendance_sessions.qr_validity,
+        attendance_sessions.created_at,
 
-    FROM attendance_sessions
+        users.id AS student_id,
+        users.section AS student_section,
+        users.role AS student_role
 
-    CROSS JOIN users
+      FROM attendance_sessions
 
-    WHERE attendance_sessions.id = ?
-      AND users.id = ?
-  `;
+      CROSS JOIN users
 
-  db.query(
-    verificationSql,
-    [session_id, student_id],
-    (err, results) => {
-      if (err) {
-        console.error(
-          "Attendance verification error:",
-          err
-        );
+      WHERE attendance_sessions.id = ?
+        AND users.id = ?
+    `;
 
-        return res.status(500).json({
-          message: "Database error",
-        });
-      }
+    db.query(
+      verificationSql,
+      [session_id, student_id],
+      (err, results) => {
+        if (err) {
+          console.error("Attendance verification error:", err);
 
-      if (results.length === 0) {
-        return res.status(404).json({
-          message:
-            "Session or student not found",
-        });
-      }
+          return res.status(500).json({
+            message: "Database error",
+          });
+        }
 
-      const record = results[0];
+        if (results.length === 0) {
+          return res.status(404).json({
+            message: "Session or student not found",
+          });
+        }
 
-      if (record.student_role !== "student") {
-        return res.status(403).json({
-          message:
-            "Only students can mark attendance",
-        });
-      }
+        const record = results[0];
 
-      if (!record.student_section) {
-        return res.status(400).json({
-          message:
-            "Student section is not set",
-        });
-      }
+        if (record.student_role !== "student") {
+          return res.status(403).json({
+            message: "Only students can mark attendance",
+          });
+        }
 
-      if (
-        record.student_section !==
-        record.session_section
-      ) {
-        return res.status(403).json({
-          message:
-            `Attendance denied. This session is for Section ${record.session_section}, but you are in Section ${record.student_section}.`,
-        });
-      }
+        if (!record.student_section) {
+          return res.status(400).json({
+            message: "Student section is not set",
+          });
+        }
 
-      const createdAt =
-        new Date(record.created_at);
+        if (record.student_section !== record.session_section) {
+          return res.status(403).json({
+            message:
+              `Attendance denied. This session is for Section ${record.session_section}, but you are in Section ${record.student_section}.`,
+          });
+        }
 
-      const now = new Date();
+        const createdAt = new Date(record.created_at);
+        const now = new Date();
 
-      const qrValidityMinutes =
-        Number(record.qr_validity);
+        const qrValidityMinutes = Number(record.qr_validity);
 
-      const expiryTime =
-        new Date(
+        const expiryTime = new Date(
           createdAt.getTime() +
             qrValidityMinutes * 60 * 1000
         );
 
-      if (now > expiryTime) {
-        return res.status(410).json({
-          message:
-            "This QR code has expired. Please ask the teacher to generate a new session.",
-        });
-      }
-
-      // Get the current date and time in Indian Standard Time.
-      const indiaDateTime = new Intl.DateTimeFormat(
-        "en-GB",
-        {
-          timeZone: "Asia/Kolkata",
-          year: "numeric",
-          month: "2-digit",
-          day: "2-digit",
-          hour: "2-digit",
-          minute: "2-digit",
-          second: "2-digit",
-          hourCycle: "h23",
+        if (now > expiryTime) {
+          return res.status(410).json({
+            message:
+              "This QR code has expired. Please ask the teacher to generate a new session.",
+          });
         }
-      ).formatToParts(now);
 
-      const getPart = (type) =>
-        indiaDateTime.find(
-          (part) => part.type === type
-        ).value;
+        const indiaDateTime = new Intl.DateTimeFormat(
+          "en-GB",
+          {
+            timeZone: "Asia/Kolkata",
+            year: "numeric",
+            month: "2-digit",
+            day: "2-digit",
+            hour: "2-digit",
+            minute: "2-digit",
+            second: "2-digit",
+            hourCycle: "h23",
+          }
+        ).formatToParts(now);
 
-      const currentDate =
-        `${getPart("year")}-${getPart("month")}-${getPart("day")}`;
+        const getPart = (type) =>
+          indiaDateTime.find(
+            (part) => part.type === type
+          ).value;
 
-      const currentTime =
-        `${getPart("hour")}:${getPart("minute")}:${getPart("second")}`;
+        const currentDate =
+          `${getPart("year")}-${getPart("month")}-${getPart("day")}`;
 
-      const classDate = record.class_date;
+        const currentTime =
+          `${getPart("hour")}:${getPart("minute")}:${getPart("second")}`;
 
-      if (currentDate !== classDate) {
-        return res.status(403).json({
-          message:
-            "Attendance is not available for this class today.",
-        });
-      }
+        const classDate = record.class_date;
 
-      if (
-        currentTime <
-        record.start_time
-      ) {
-        return res.status(403).json({
-          message:
-            `Class has not started yet. It starts at ${record.start_time}.`,
-        });
-      }
+        if (currentDate !== classDate) {
+          return res.status(403).json({
+            message: "Attendance is not available for this class today.",
+          });
+        }
 
-      if (
-        currentTime >
-        record.end_time
-      ) {
-        return res.status(403).json({
-          message:
-            "This class has already ended.",
-        });
-      }
+        if (currentTime < record.start_time) {
+          return res.status(403).json({
+            message:
+              `Class has not started yet. It starts at ${record.start_time}.`,
+          });
+        }
 
-      const attendanceSql = `
-        INSERT INTO attendance_records
-        (
-          session_id,
-          student_id
-        )
-        VALUES (?, ?)
-      `;
+        if (currentTime > record.end_time) {
+          return res.status(403).json({
+            message: "This class has already ended.",
+          });
+        }
 
-      db.query(
-        attendanceSql,
-        [session_id, student_id],
-        (err, result) => {
-          if (err) {
-            console.error(
-              "Attendance marking error:",
-              err
-            );
+        const attendanceSql = `
+          INSERT INTO attendance_records
+          (
+            session_id,
+            student_id
+          )
+          VALUES (?, ?)
+        `;
 
-            if (
-              err.code ===
-              "ER_DUP_ENTRY"
-            ) {
-              return res.status(409).json({
-                message:
-                  "Attendance already marked for this session",
+        db.query(
+          attendanceSql,
+          [session_id, student_id],
+          (err, result) => {
+            if (err) {
+              console.error("Attendance marking error:", err);
+
+              if (err.code === "ER_DUP_ENTRY") {
+                return res.status(409).json({
+                  message: "Attendance already marked for this session",
+                });
+              }
+
+              return res.status(500).json({
+                message: "Failed to mark attendance",
               });
             }
 
-            return res.status(500).json({
-              message:
-                "Failed to mark attendance",
+            res.status(201).json({
+              message: "Attendance marked successfully",
+              attendanceId: result.insertId,
             });
           }
-
-          res.status(201).json({
-            message:
-              "Attendance marked successfully",
-            attendanceId:
-              result.insertId,
-          });
-        }
-      );
-    }
-  );
-});
+        );
+      }
+    );
+  }
+);
 
 /*
 ==================================================
@@ -761,8 +887,11 @@ TEACHER DASHBOARD
 
 app.get(
   "/api/teacher/dashboard/:teacherId",
+  authenticateToken,
+  authorizeRole("teacher"),
+  authorizeTeacherId,
   (req, res) => {
-    const { teacherId } = req.params;
+    const teacherId = req.user.id;
 
     const teacherSql = `
       SELECT
@@ -775,320 +904,252 @@ app.get(
         AND role = 'teacher'
     `;
 
-    db.query(
-      teacherSql,
-      [teacherId],
-      (err, teacherResults) => {
-        if (err) {
-          console.error(
-            "Teacher dashboard teacher error:",
-            err
+    db.query(teacherSql, [teacherId], (err, teacherResults) => {
+      if (err) {
+        console.error("Teacher dashboard teacher error:", err);
+
+        return res.status(500).json({
+          message: "Failed to fetch teacher information",
+        });
+      }
+
+      if (teacherResults.length === 0) {
+        return res.status(404).json({
+          message: "Teacher not found",
+        });
+      }
+
+      const teacher = teacherResults[0];
+
+      const studentCountSql = `
+        SELECT COUNT(DISTINCT users.id) AS total_students
+
+        FROM users
+
+        INNER JOIN attendance_sessions
+          ON users.section = attendance_sessions.section
+
+        WHERE users.role = 'student'
+          AND attendance_sessions.teacher_id = ?
+      `;
+
+      db.query(
+        studentCountSql,
+        [teacherId],
+        (err, studentCountResults) => {
+          if (err) {
+            console.error("Teacher student count error:", err);
+
+            return res.status(500).json({
+              message: "Failed to fetch student count",
+            });
+          }
+
+          const totalStudents = Number(
+            studentCountResults[0].total_students
           );
 
-          return res.status(500).json({
-            message:
-              "Failed to fetch teacher information",
-          });
-        }
+          const todaySessionsSql = `
+            SELECT COUNT(*) AS total_sessions
 
-        if (teacherResults.length === 0) {
-          return res.status(404).json({
-            message: "Teacher not found",
-          });
-        }
+            FROM attendance_sessions
 
-        const teacher =
-          teacherResults[0];
+            WHERE teacher_id = ?
+              AND DATE(class_date) = CURDATE()
+          `;
 
-        const studentCountSql = `
-          SELECT COUNT(DISTINCT users.id) AS total_students
+          db.query(
+            todaySessionsSql,
+            [teacherId],
+            (err, todaySessionResults) => {
+              if (err) {
+                console.error("Today's session count error:", err);
 
-          FROM users
+                return res.status(500).json({
+                  message: "Failed to fetch today's sessions",
+                });
+              }
 
-          INNER JOIN attendance_sessions
-            ON users.section =
-               attendance_sessions.section
-
-          WHERE users.role = 'student'
-            AND attendance_sessions.teacher_id = ?
-        `;
-
-        db.query(
-          studentCountSql,
-          [teacherId],
-          (err, studentCountResults) => {
-            if (err) {
-              console.error(
-                "Teacher student count error:",
-                err
+              const todaySessions = Number(
+                todaySessionResults[0].total_sessions
               );
 
-              return res.status(500).json({
-                message:
-                  "Failed to fetch student count",
-              });
-            }
+              const todayAttendanceSql = `
+                SELECT
 
-            const totalStudents =
-              Number(
-                studentCountResults[0]
-                  .total_students
-              );
+                  COALESCE(
+                    SUM(
+                      (
+                        SELECT COUNT(*)
+                        FROM attendance_records ar
+                        WHERE ar.session_id = attendance_sessions.id
+                      )
+                    ),
+                    0
+                  ) AS total_present,
 
-            const todaySessionsSql = `
-              SELECT COUNT(*) AS total_sessions
+                  COALESCE(
+                    SUM(
+                      (
+                        SELECT COUNT(*)
+                        FROM users u
+                        WHERE u.role = 'student'
+                          AND u.section = attendance_sessions.section
+                      )
+                    ),
+                    0
+                  ) AS total_expected
 
-              FROM attendance_sessions
+                FROM attendance_sessions
 
-              WHERE teacher_id = ?
-                AND DATE(class_date) = CURDATE()
-            `;
+                WHERE attendance_sessions.teacher_id = ?
+                  AND DATE(attendance_sessions.class_date) = CURDATE()
+              `;
 
-            db.query(
-              todaySessionsSql,
-              [teacherId],
-              (err, todaySessionResults) => {
-                if (err) {
-                  console.error(
-                    "Today's session count error:",
-                    err
+              db.query(
+                todayAttendanceSql,
+                [teacherId],
+                (err, attendanceResults) => {
+                  if (err) {
+                    console.error("Today's attendance error:", err);
+
+                    return res.status(500).json({
+                      message: "Failed to calculate today's attendance",
+                    });
+                  }
+
+                  const totalPresent = Number(
+                    attendanceResults[0].total_present
                   );
 
-                  return res.status(500).json({
-                    message:
-                      "Failed to fetch today's sessions",
-                  });
-                }
-
-                const todaySessions =
-                  Number(
-                    todaySessionResults[0]
-                      .total_sessions
+                  const totalExpected = Number(
+                    attendanceResults[0].total_expected
                   );
 
-                const todayAttendanceSql = `
-                  SELECT
-
-                    COALESCE(
-                      SUM(
-                        (
-                          SELECT COUNT(*)
-                          FROM attendance_records ar
-                          WHERE ar.session_id =
-                                attendance_sessions.id
+                  const todayAttendance =
+                    totalExpected > 0
+                      ? Math.round(
+                          (totalPresent / totalExpected) * 100
                         )
-                      ),
-                      0
-                    ) AS total_present,
+                      : 0;
 
-                    COALESCE(
-                      SUM(
-                        (
-                          SELECT COUNT(*)
-                          FROM users u
-                          WHERE u.role = 'student'
-                            AND u.section =
-                                attendance_sessions.section
-                        )
-                      ),
-                      0
-                    ) AS total_expected
+                  const recentSessionsSql = `
+                    SELECT
 
-                  FROM attendance_sessions
+                      attendance_sessions.id AS session_id,
 
-                  WHERE attendance_sessions.teacher_id = ?
-                    AND DATE(
-                      attendance_sessions.class_date
-                    ) = CURDATE()
-                `;
+                      attendance_sessions.section,
 
-                db.query(
-                  todayAttendanceSql,
-                  [teacherId],
-                  (err, attendanceResults) => {
-                    if (err) {
-                      console.error(
-                        "Today's attendance error:",
-                        err
-                      );
+                      DATE_FORMAT(
+                        attendance_sessions.class_date,
+                        '%Y-%m-%d'
+                      ) AS class_date,
 
-                      return res.status(500).json({
-                        message:
-                          "Failed to calculate today's attendance",
-                      });
-                    }
+                      attendance_sessions.start_time,
+                      attendance_sessions.end_time,
 
-                    const totalPresent =
-                      Number(
-                        attendanceResults[0]
-                          .total_present
-                      );
+                      subjects.name AS subject_name,
+                      subjects.code AS subject_code,
 
-                    const totalExpected =
-                      Number(
-                        attendanceResults[0]
-                          .total_expected
-                      );
+                      (
+                        SELECT COUNT(*)
+                        FROM attendance_records ar
+                        WHERE ar.session_id = attendance_sessions.id
+                      ) AS present_count,
 
-                    const todayAttendance =
-                      totalExpected > 0
-                        ? Math.round(
-                            (totalPresent /
-                              totalExpected) *
-                              100
-                          )
-                        : 0;
+                      (
+                        SELECT COUNT(*)
+                        FROM users u
+                        WHERE u.role = 'student'
+                          AND u.section = attendance_sessions.section
+                      ) AS total_students
 
-                    const recentSessionsSql = `
-                      SELECT
+                    FROM attendance_sessions
 
-                        attendance_sessions.id
-                          AS session_id,
+                    INNER JOIN subjects
+                      ON attendance_sessions.subject_id = subjects.id
 
-                        attendance_sessions.section,
+                    WHERE attendance_sessions.teacher_id = ?
 
-                        DATE_FORMAT(
-                          attendance_sessions.class_date,
-                          '%Y-%m-%d'
-                        ) AS class_date,
+                    ORDER BY
+                      attendance_sessions.class_date DESC,
+                      attendance_sessions.start_time DESC
 
-                        attendance_sessions.start_time,
-                        attendance_sessions.end_time,
+                    LIMIT 5
+                  `;
 
-                        subjects.name
-                          AS subject_name,
+                  db.query(
+                    recentSessionsSql,
+                    [teacherId],
+                    (err, recentSessions) => {
+                      if (err) {
+                        console.error("Recent sessions error:", err);
 
-                        subjects.code
-                          AS subject_code,
-
-                        (
-                          SELECT COUNT(*)
-                          FROM attendance_records ar
-                          WHERE ar.session_id =
-                                attendance_sessions.id
-                        ) AS present_count,
-
-                        (
-                          SELECT COUNT(*)
-                          FROM users u
-                          WHERE u.role = 'student'
-                            AND u.section =
-                                attendance_sessions.section
-                        ) AS total_students
-
-                      FROM attendance_sessions
-
-                      INNER JOIN subjects
-                        ON attendance_sessions.subject_id =
-                           subjects.id
-
-                      WHERE attendance_sessions.teacher_id = ?
-
-                      ORDER BY
-                        attendance_sessions.class_date DESC,
-                        attendance_sessions.start_time DESC
-
-                      LIMIT 5
-                    `;
-
-                    db.query(
-                      recentSessionsSql,
-                      [teacherId],
-                      (err, recentSessions) => {
-                        if (err) {
-                          console.error(
-                            "Recent sessions error:",
-                            err
-                          );
-
-                          return res.status(500).json({
-                            message:
-                              "Failed to fetch recent sessions",
-                          });
-                        }
-
-                        const now =
-                          new Date();
-
-                        const formattedSessions =
-                          recentSessions.map(
-                            (session) => {
-                              const classStart =
-                                new Date(
-                                  `${session.class_date}T${session.start_time}`
-                                );
-
-                              const classEnd =
-                                new Date(
-                                  `${session.class_date}T${session.end_time}`
-                                );
-
-                              let status =
-                                "Upcoming";
-
-                              if (
-                                now >=
-                                classEnd
-                              ) {
-                                status =
-                                  "Completed";
-                              } else if (
-                                now >=
-                                classStart
-                              ) {
-                                status =
-                                  "Active";
-                              }
-
-                              return {
-                                ...session,
-
-                                present_count:
-                                  Number(
-                                    session.present_count
-                                  ),
-
-                                total_students:
-                                  Number(
-                                    session.total_students
-                                  ),
-
-                                status,
-                              };
-                            }
-                          );
-
-                        res.json({
-                          teacher: {
-                            id: teacher.id,
-                            name: teacher.name,
-                            email: teacher.email,
-                          },
-
-                          statistics: {
-                            total_students:
-                              totalStudents,
-
-                            today_sessions:
-                              todaySessions,
-
-                            today_attendance:
-                              todayAttendance,
-                          },
-
-                          recent_sessions:
-                            formattedSessions,
+                        return res.status(500).json({
+                          message: "Failed to fetch recent sessions",
                         });
                       }
-                    );
-                  }
-                );
-              }
-            );
-          }
-        );
-      }
-    );
+
+                      const now = new Date();
+
+                      const formattedSessions = recentSessions.map(
+                        (session) => {
+                          const classStart = new Date(
+                            `${session.class_date}T${session.start_time}`
+                          );
+
+                          const classEnd = new Date(
+                            `${session.class_date}T${session.end_time}`
+                          );
+
+                          let status = "Upcoming";
+
+                          if (now >= classEnd) {
+                            status = "Completed";
+                          } else if (now >= classStart) {
+                            status = "Active";
+                          }
+
+                          return {
+                            ...session,
+
+                            present_count: Number(
+                              session.present_count
+                            ),
+
+                            total_students: Number(
+                              session.total_students
+                            ),
+
+                            status,
+                          };
+                        }
+                      );
+
+                      res.json({
+                        teacher: {
+                          id: teacher.id,
+                          name: teacher.name,
+                          email: teacher.email,
+                        },
+
+                        statistics: {
+                          total_students: totalStudents,
+                          today_sessions: todaySessions,
+                          today_attendance: todayAttendance,
+                        },
+
+                        recent_sessions: formattedSessions,
+                      });
+                    }
+                  );
+                }
+              );
+            }
+          );
+        }
+      );
+    });
   }
 );
 
@@ -1100,8 +1161,11 @@ TEACHER STUDENTS
 
 app.get(
   "/api/teacher/students/:teacherId",
+  authenticateToken,
+  authorizeRole("teacher"),
+  authorizeTeacherId,
   (req, res) => {
-    const { teacherId } = req.params;
+    const teacherId = req.user.id;
 
     const studentsSql = `
       SELECT DISTINCT
@@ -1114,8 +1178,7 @@ app.get(
       FROM users
 
       INNER JOIN attendance_sessions
-        ON users.section =
-           attendance_sessions.section
+        ON users.section = attendance_sessions.section
 
       WHERE users.role = 'student'
         AND attendance_sessions.teacher_id = ?
@@ -1125,141 +1188,98 @@ app.get(
         users.name ASC
     `;
 
-    db.query(
-      studentsSql,
-      [teacherId],
-      (err, students) => {
-        if (err) {
-          console.error(
-            "Teacher students fetch error:",
-            err
-          );
+    db.query(studentsSql, [teacherId], (err, students) => {
+      if (err) {
+        console.error("Teacher students fetch error:", err);
 
-          return res.status(500).json({
-            message:
-              "Failed to fetch students",
-          });
-        }
-
-        if (students.length === 0) {
-          return res.json([]);
-        }
-
-        const attendanceSql = `
-          SELECT
-            users.id AS student_id,
-
-            COUNT(
-              DISTINCT attendance_sessions.id
-            ) AS total_sessions,
-
-            COUNT(
-              DISTINCT attendance_records.session_id
-            ) AS attended_sessions
-
-          FROM users
-
-          LEFT JOIN attendance_sessions
-            ON attendance_sessions.teacher_id = ?
-            AND attendance_sessions.section =
-                users.section
-
-            AND TIMESTAMP(
-              attendance_sessions.class_date,
-              attendance_sessions.end_time
-            ) < NOW()
-
-          LEFT JOIN attendance_records
-            ON attendance_records.session_id =
-               attendance_sessions.id
-
-            AND attendance_records.student_id =
-                users.id
-
-          WHERE users.role = 'student'
-            AND users.id IN (?)
-
-          GROUP BY
-            users.id
-        `;
-
-        db.query(
-          attendanceSql,
-          [teacherId, studentIds(students)],
-          (err, attendanceResults) => {
-            if (err) {
-              console.error(
-                "Student attendance calculation error:",
-                err
-              );
-
-              return res.status(500).json({
-                message:
-                  "Failed to calculate student attendance",
-              });
-            }
-
-            const formattedStudents =
-              students.map(
-                (student) => {
-                  const attendanceRecord =
-                    attendanceResults.find(
-                      (record) =>
-                        Number(
-                          record.student_id
-                        ) ===
-                        Number(student.id)
-                    );
-
-                  const totalSessions =
-                    attendanceRecord
-                      ? Number(
-                          attendanceRecord.total_sessions
-                        )
-                      : 0;
-
-                  const attendedSessions =
-                    attendanceRecord
-                      ? Number(
-                          attendanceRecord.attended_sessions
-                        )
-                      : 0;
-
-                  const attendance =
-                    totalSessions > 0
-                      ? Math.round(
-                          (attendedSessions /
-                            totalSessions) *
-                            100
-                        )
-                      : 0;
-
-                  return {
-                    id: student.id,
-
-                    name: student.name,
-
-                    email: student.email,
-
-                    rollNo:
-                      student.roll_number ||
-                      "Not Added",
-
-                    section:
-                      student.section,
-
-                    attendance,
-                  };
-                }
-              );
-
-            res.json(
-              formattedStudents
-            );
-          }
-        );
+        return res.status(500).json({
+          message: "Failed to fetch students",
+        });
       }
-    );
+
+      if (students.length === 0) {
+        return res.json([]);
+      }
+
+      const attendanceSql = `
+        SELECT
+          users.id AS student_id,
+
+          COUNT(
+            DISTINCT attendance_sessions.id
+          ) AS total_sessions,
+
+          COUNT(
+            DISTINCT attendance_records.session_id
+          ) AS attended_sessions
+
+        FROM users
+
+        LEFT JOIN attendance_sessions
+          ON attendance_sessions.teacher_id = ?
+          AND attendance_sessions.section = users.section
+          AND TIMESTAMP(
+            attendance_sessions.class_date,
+            attendance_sessions.end_time
+          ) < NOW()
+
+        LEFT JOIN attendance_records
+          ON attendance_records.session_id = attendance_sessions.id
+          AND attendance_records.student_id = users.id
+
+        WHERE users.role = 'student'
+          AND users.id IN (?)
+
+        GROUP BY users.id
+      `;
+
+      db.query(
+        attendanceSql,
+        [teacherId, studentIds(students)],
+        (err, attendanceResults) => {
+          if (err) {
+            console.error("Student attendance calculation error:", err);
+
+            return res.status(500).json({
+              message: "Failed to calculate student attendance",
+            });
+          }
+
+          const formattedStudents = students.map((student) => {
+            const attendanceRecord = attendanceResults.find(
+              (record) =>
+                Number(record.student_id) === Number(student.id)
+            );
+
+            const totalSessions = attendanceRecord
+              ? Number(attendanceRecord.total_sessions)
+              : 0;
+
+            const attendedSessions = attendanceRecord
+              ? Number(attendanceRecord.attended_sessions)
+              : 0;
+
+            const attendance =
+              totalSessions > 0
+                ? Math.round(
+                    (attendedSessions / totalSessions) * 100
+                  )
+                : 0;
+
+            return {
+              id: student.id,
+              name: student.name,
+              email: student.email,
+              rollNo: student.roll_number || "Not Added",
+              section: student.section,
+              attendance,
+            };
+          });
+
+          res.json(formattedStudents);
+        }
+      );
+    });
   }
 );
 
@@ -1271,43 +1291,51 @@ TEACHER - STUDENT DETAILS
 
 app.get(
   "/api/teacher/student/:studentId",
+  authenticateToken,
+  authorizeRole("teacher"),
   (req, res) => {
     const { studentId } = req.params;
+    const teacherId = req.user.id;
 
     const sql = `
       SELECT
-        id,
-        name,
-        email,
-        role,
-        section,
-        roll_number,
-        branch,
-        semester
+        users.id,
+        users.name,
+        users.email,
+        users.role,
+        users.section,
+        users.roll_number,
+        users.branch,
+        users.semester
+
       FROM users
-      WHERE id = ?
-        AND role = 'student'
+
+      WHERE users.id = ?
+        AND users.role = 'student'
+
+        AND EXISTS (
+          SELECT 1
+          FROM attendance_sessions
+          WHERE attendance_sessions.teacher_id = ?
+            AND attendance_sessions.section = users.section
+        )
     `;
 
     db.query(
       sql,
-      [studentId],
+      [studentId, teacherId],
       (err, results) => {
         if (err) {
-          console.error(
-            "Teacher student details error:",
-            err
-          );
+          console.error("Teacher student details error:", err);
 
           return res.status(500).json({
-            message:
-              "Failed to fetch student details",
+            message: "Failed to fetch student details",
           });
         }
 
         if (results.length === 0) {
           return res.status(404).json({
-            message: "Student not found",
+            message: "Student not found or not accessible",
           });
         }
 
@@ -1321,77 +1349,43 @@ app.get(
 
 /*
 ==================================================
-DATABASE CHECK
+DATABASE CHECK / REPORT SESSIONS
 ==================================================
 */
 
-app.get("/api/check-sessions", (req, res) => {
-  const sql = `
-    SELECT
-      id,
-      teacher_id,
-      subject_id,
-      section,
-      class_date,
-      start_time,
-      end_time,
-      qr_validity
-    FROM attendance_sessions
-    ORDER BY id DESC
-  `;
+app.get(
+  "/api/check-sessions",
+  authenticateToken,
+  authorizeRole("teacher"),
+  (req, res) => {
+    const sql = `
+      SELECT
+        id,
+        teacher_id,
+        subject_id,
+        section,
+        class_date,
+        start_time,
+        end_time,
+        qr_validity
+      FROM attendance_sessions
+      WHERE teacher_id = ?
+      ORDER BY id DESC
+    `;
 
-  db.query(
-    sql,
-    (err, results) => {
+    db.query(sql, [req.user.id], (err, results) => {
       if (err) {
-        console.error(
-          "Session check error:",
-          err
-        );
+        console.error("Session check error:", err);
 
         return res.status(500).json({
-          message:
-            "Failed to fetch sessions",
-          error: err.message,
+          message: "Failed to fetch sessions",
         });
       }
 
       res.json(results);
-    }
-  );
-});
-
-app.get("/api/check-attendance", (req, res) => {
-  const sql = `
-    SELECT
-      id,
-      session_id,
-      student_id,
-      marked_at
-    FROM attendance_records
-    ORDER BY id DESC
-  `;
-
-  db.query(
-    sql,
-    (err, results) => {
-      if (err) {
-        console.error(
-          "Attendance check error:",
-          err
-        );
-
-        return res.status(500).json({
-          message:
-            "Failed to fetch attendance",
-          error: err.message,
-        });
-      }
-
-      res.json(results);
-    }
-  );
-});
+    });
+  }
+);
 
 /*
 ==================================================
@@ -1401,8 +1395,11 @@ STUDENT ATTENDANCE DETAILS
 
 app.get(
   "/api/attendance/student/:studentId/details",
+  authenticateToken,
+  authorizeRole("student"),
+  authorizeOwnId("studentId"),
   (req, res) => {
-    const { studentId } = req.params;
+    const studentId = req.user.id;
 
     const studentSql = `
       SELECT section
@@ -1411,99 +1408,83 @@ app.get(
         AND role = 'student'
     `;
 
-    db.query(
-      studentSql,
-      [studentId],
-      (err, studentResults) => {
-        if (err) {
-          console.error(
-            "Student section error:",
-            err
-          );
+    db.query(studentSql, [studentId], (err, studentResults) => {
+      if (err) {
+        console.error("Student section error:", err);
 
-          return res.status(500).json({
-            message:
-              "Failed to fetch student section",
-          });
-        }
-
-        if (studentResults.length === 0) {
-          return res.status(404).json({
-            message: "Student not found",
-          });
-        }
-
-        const studentSection =
-          studentResults[0].section;
-
-        if (!studentSection) {
-          return res.status(400).json({
-            message:
-              "Student section is not set",
-          });
-        }
-
-        const attendanceSql = `
-          SELECT
-            attendance_sessions.id AS session_id,
-
-            DATE_FORMAT(
-              attendance_sessions.class_date,
-              '%Y-%m-%d'
-            ) AS class_date,
-
-            attendance_sessions.start_time,
-            attendance_sessions.end_time,
-            attendance_sessions.section,
-
-            subjects.name AS subject_name,
-            subjects.code AS subject_code,
-
-            CASE
-              WHEN attendance_records.id IS NULL
-              THEN 'Absent'
-              ELSE 'Present'
-            END AS status
-
-          FROM attendance_sessions
-
-          INNER JOIN subjects
-            ON attendance_sessions.subject_id =
-               subjects.id
-
-          LEFT JOIN attendance_records
-            ON attendance_records.session_id =
-               attendance_sessions.id
-            AND attendance_records.student_id = ?
-
-          WHERE attendance_sessions.section = ?
-
-          ORDER BY
-            attendance_sessions.class_date DESC,
-            attendance_sessions.start_time DESC
-        `;
-
-        db.query(
-          attendanceSql,
-          [studentId, studentSection],
-          (err, results) => {
-            if (err) {
-              console.error(
-                "Attendance details error:",
-                err
-              );
-
-              return res.status(500).json({
-                message:
-                  "Failed to fetch attendance details",
-              });
-            }
-
-            res.json(results);
-          }
-        );
+        return res.status(500).json({
+          message: "Failed to fetch student section",
+        });
       }
-    );
+
+      if (studentResults.length === 0) {
+        return res.status(404).json({
+          message: "Student not found",
+        });
+      }
+
+      const studentSection = studentResults[0].section;
+
+      if (!studentSection) {
+        return res.status(400).json({
+          message: "Student section is not set",
+        });
+      }
+
+      const attendanceSql = `
+        SELECT
+          attendance_sessions.id AS session_id,
+
+          DATE_FORMAT(
+            attendance_sessions.class_date,
+            '%Y-%m-%d'
+          ) AS class_date,
+
+          attendance_sessions.start_time,
+          attendance_sessions.end_time,
+          attendance_sessions.section,
+
+          subjects.name AS subject_name,
+          subjects.code AS subject_code,
+
+          CASE
+            WHEN attendance_records.id IS NULL
+            THEN 'Absent'
+            ELSE 'Present'
+          END AS status
+
+        FROM attendance_sessions
+
+        INNER JOIN subjects
+          ON attendance_sessions.subject_id = subjects.id
+
+        LEFT JOIN attendance_records
+          ON attendance_records.session_id = attendance_sessions.id
+          AND attendance_records.student_id = ?
+
+        WHERE attendance_sessions.section = ?
+
+        ORDER BY
+          attendance_sessions.class_date DESC,
+          attendance_sessions.start_time DESC
+      `;
+
+      db.query(
+        attendanceSql,
+        [studentId, studentSection],
+        (err, results) => {
+          if (err) {
+            console.error("Attendance details error:", err);
+
+            return res.status(500).json({
+              message: "Failed to fetch attendance details",
+            });
+          }
+
+          res.json(results);
+        }
+      );
+    });
   }
 );
 
@@ -1515,6 +1496,8 @@ LIVE ATTENDANCE
 
 app.get(
   "/api/attendance/session/:sessionId",
+  authenticateToken,
+  authorizeRole("teacher"),
   (req, res) => {
     const { sessionId } = req.params;
 
@@ -1529,27 +1512,26 @@ app.get(
       FROM attendance_records
 
       INNER JOIN users
-        ON attendance_records.student_id =
-           users.id
+        ON attendance_records.student_id = users.id
+
+      INNER JOIN attendance_sessions
+        ON attendance_records.session_id = attendance_sessions.id
 
       WHERE attendance_records.session_id = ?
+        AND attendance_sessions.teacher_id = ?
 
       ORDER BY attendance_records.marked_at ASC
     `;
 
     db.query(
       sql,
-      [sessionId],
+      [sessionId, req.user.id],
       (err, results) => {
         if (err) {
-          console.error(
-            "Live attendance error:",
-            err
-          );
+          console.error("Live attendance error:", err);
 
           return res.status(500).json({
-            message:
-              "Failed to fetch attendance",
+            message: "Failed to fetch attendance",
           });
         }
 
@@ -1567,8 +1549,11 @@ STUDENT ATTENDANCE
 
 app.get(
   "/api/attendance/student/:studentId",
+  authenticateToken,
+  authorizeRole("student"),
+  authorizeOwnId("studentId"),
   (req, res) => {
-    const { studentId } = req.params;
+    const studentId = req.user.id;
 
     const sql = `
       SELECT
@@ -1587,12 +1572,10 @@ app.get(
       FROM attendance_records
 
       INNER JOIN attendance_sessions
-        ON attendance_records.session_id =
-           attendance_sessions.id
+        ON attendance_records.session_id = attendance_sessions.id
 
       INNER JOIN subjects
-        ON attendance_sessions.subject_id =
-           subjects.id
+        ON attendance_sessions.subject_id = subjects.id
 
       WHERE attendance_records.student_id = ?
 
@@ -1601,25 +1584,17 @@ app.get(
         attendance_sessions.start_time DESC
     `;
 
-    db.query(
-      sql,
-      [studentId],
-      (err, results) => {
-        if (err) {
-          console.error(
-            "Student attendance error:",
-            err
-          );
+    db.query(sql, [studentId], (err, results) => {
+      if (err) {
+        console.error("Student attendance error:", err);
 
-          return res.status(500).json({
-            message:
-              "Failed to fetch student attendance",
-          });
-        }
-
-        res.json(results);
+        return res.status(500).json({
+          message: "Failed to fetch student attendance",
+        });
       }
-    );
+
+      res.json(results);
+    });
   }
 );
 
@@ -1631,6 +1606,8 @@ GET STUDENT COUNT BY SECTION
 
 app.get(
   "/api/students/count/:section",
+  authenticateToken,
+  authorizeRole("teacher"),
   (req, res) => {
     const { section } = req.params;
 
@@ -1641,28 +1618,20 @@ app.get(
         AND section = ?
     `;
 
-    db.query(
-      sql,
-      [section],
-      (err, results) => {
-        if (err) {
-          console.error(
-            "Student count error:",
-            err
-          );
+    db.query(sql, [section], (err, results) => {
+      if (err) {
+        console.error("Student count error:", err);
 
-          return res.status(500).json({
-            message:
-              "Failed to get student count",
-          });
-        }
-
-        res.json({
-          section,
-          total: results[0].total,
+        return res.status(500).json({
+          message: "Failed to get student count",
         });
       }
-    );
+
+      res.json({
+        section,
+        total: results[0].total,
+      });
+    });
   }
 );
 
@@ -1684,8 +1653,7 @@ SERVER
 ==================================================
 */
 
-const PORT =
-  process.env.PORT || 5000;
+const PORT = process.env.PORT || 5000;
 
 app.listen(PORT, () => {
   console.log(

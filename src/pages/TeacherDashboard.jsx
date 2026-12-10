@@ -11,6 +11,7 @@ import {
   CalendarDays,
   Clock,
 } from "lucide-react";
+import API_BASE_URL from "../api";
 
 function TeacherDashboard() {
   const navigate = useNavigate();
@@ -32,6 +33,8 @@ function TeacherDashboard() {
     }
   });
 
+  const token = sessionStorage.getItem("token");
+
   /*
   ==================================================
   DASHBOARD DATA
@@ -48,16 +51,19 @@ function TeacherDashboard() {
   */
 
   useEffect(() => {
-    if (!user?.id) {
-      const timeout = setTimeout(() => {
-        setLoading(false);
-      }, 0);
-
-      return () => clearTimeout(timeout);
+    if (!user?.id || !token) {
+      setLoading(false);
+      navigate("/login");
+      return;
     }
 
     fetch(
-      `http://localhost:5000/api/teacher/dashboard/${user.id}`
+      `${API_BASE_URL}/api/teacher/dashboard/${user.id}`,
+      {
+        headers: {
+          Authorization: `Bearer ${token}`,
+        },
+      }
     )
       .then(async (response) => {
         const data = await response.json();
@@ -79,7 +85,7 @@ function TeacherDashboard() {
         setDashboardData(null);
         setLoading(false);
       });
-  }, [user?.id]);
+  }, [user?.id, token, navigate]);
 
   /*
   ==================================================
@@ -104,6 +110,7 @@ function TeacherDashboard() {
 
   const handleLogout = () => {
     sessionStorage.removeItem("user");
+    sessionStorage.removeItem("token");
     navigate("/login");
   };
 

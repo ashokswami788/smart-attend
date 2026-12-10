@@ -1,3 +1,4 @@
+
 import { useCallback, useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import {
@@ -8,6 +9,7 @@ import {
   Eye,
   QrCode,
 } from "lucide-react";
+import API_BASE_URL from "../api";
 
 function AttendanceSessions() {
   const navigate = useNavigate();
@@ -21,7 +23,6 @@ function AttendanceSessions() {
   LOAD SESSIONS
   ================================================
   */
-
 
   const loadSessions = useCallback(async () => {
     setLoading(true);
@@ -37,8 +38,7 @@ function AttendanceSessions() {
       ================================================
       */
 
-      const savedUser =
-        sessionStorage.getItem("user");
+      const savedUser = sessionStorage.getItem("user");
 
       if (!savedUser) {
         setError("Please login again.");
@@ -51,22 +51,15 @@ function AttendanceSessions() {
       try {
         user = JSON.parse(savedUser);
       } catch (error) {
-        console.error(
-          "Failed to read user data:",
-          error
-        );
-
+        console.error("Failed to read user data:", error);
         sessionStorage.removeItem("user");
-
         setError("Please login again.");
         setLoading(false);
         return;
       }
 
       if (!user.id) {
-        setError(
-          "Teacher information not found."
-        );
+        setError("Teacher information not found.");
         setLoading(false);
         return;
       }
@@ -78,17 +71,14 @@ function AttendanceSessions() {
       */
 
       const sessionsResponse = await fetch(
-        "http://localhost:5000/api/check-sessions"
+        `${API_BASE_URL}/api/check-sessions`
       );
 
       if (!sessionsResponse.ok) {
-        throw new Error(
-          "Failed to fetch sessions"
-        );
+        throw new Error("Failed to fetch sessions");
       }
 
-      const allSessions =
-        await sessionsResponse.json();
+      const allSessions = await sessionsResponse.json();
 
       /*
       ================================================
@@ -96,12 +86,10 @@ function AttendanceSessions() {
       ================================================
       */
 
-      const teacherSessions =
-        allSessions.filter(
-          (session) =>
-            Number(session.teacher_id) ===
-            Number(user.id)
-        );
+      const teacherSessions = allSessions.filter(
+        (session) =>
+          Number(session.teacher_id) === Number(user.id)
+      );
 
       /*
       ================================================
@@ -109,112 +97,81 @@ function AttendanceSessions() {
       ================================================
       */
 
-      const detailedSessions =
-        await Promise.all(
-          teacherSessions.map(
-            async (session) => {
-              let sessionDetails = null;
-              let attendance = [];
-              let totalStudents = 0;
+      const detailedSessions = await Promise.all(
+        teacherSessions.map(async (session) => {
+          let sessionDetails = null;
+          let attendance = [];
+          let totalStudents = 0;
 
-              /*
-              --------------------------------------------
-              SESSION DETAILS
-              --------------------------------------------
-              */
+          /*
+          --------------------------------------------
+          SESSION DETAILS
+          --------------------------------------------
+          */
 
-              try {
-                const sessionResponse =
-                  await fetch(
-                    `http://localhost:5000/api/sessions/${session.id}`
-                  );
+          try {
+            const sessionResponse = await fetch(
+              `${API_BASE_URL}/api/sessions/${session.id}`
+            );
 
-                if (sessionResponse.ok) {
-                  const sessionData =
-                    await sessionResponse.json();
-
-                  sessionDetails =
-                    sessionData.session;
-                }
-              } catch (err) {
-                console.error(
-                  "Session details error:",
-                  err
-                );
-              }
-
-              /*
-              --------------------------------------------
-              ATTENDANCE RECORDS
-              --------------------------------------------
-              */
-
-              try {
-                const attendanceResponse =
-                  await fetch(
-                    `http://localhost:5000/api/attendance/session/${session.id}`
-                  );
-
-                if (
-                  attendanceResponse.ok
-                ) {
-                  attendance =
-                    await attendanceResponse.json();
-                }
-              } catch (err) {
-                console.error(
-                  "Attendance count error:",
-                  err
-                );
-              }
-
-              /*
-              --------------------------------------------
-              TOTAL STUDENTS IN SECTION
-              --------------------------------------------
-              */
-
-              const section =
-                sessionDetails?.section ||
-                session.section;
-
-              if (section) {
-                try {
-                  const countResponse =
-                    await fetch(
-                      `http://localhost:5000/api/students/count/${section}`
-                    );
-
-                  if (
-                    countResponse.ok
-                  ) {
-                    const countData =
-                      await countResponse.json();
-
-                    totalStudents =
-                      Number(
-                        countData.total
-                      ) || 0;
-                  }
-                } catch (err) {
-                  console.error(
-                    "Student count error:",
-                    err
-                  );
-                }
-              }
-
-              return {
-                ...session,
-                ...sessionDetails,
-                present:
-                  attendance.length,
-                total:
-                  totalStudents,
-              };
+            if (sessionResponse.ok) {
+              const sessionData = await sessionResponse.json();
+              sessionDetails = sessionData.session;
             }
-          )
-        );
+          } catch (err) {
+            console.error("Session details error:", err);
+          }
+
+          /*
+          --------------------------------------------
+          ATTENDANCE RECORDS
+          --------------------------------------------
+          */
+
+          try {
+            const attendanceResponse = await fetch(
+              `${API_BASE_URL}/api/attendance/session/${session.id}`
+            );
+
+            if (attendanceResponse.ok) {
+              attendance = await attendanceResponse.json();
+            }
+          } catch (err) {
+            console.error("Attendance count error:", err);
+          }
+
+          /*
+          --------------------------------------------
+          TOTAL STUDENTS IN SECTION
+          --------------------------------------------
+          */
+
+          const section =
+            sessionDetails?.section || session.section;
+
+          if (section) {
+            try {
+              const countResponse = await fetch(
+                `${API_BASE_URL}/api/students/count/${section}`
+              );
+
+              if (countResponse.ok) {
+                const countData = await countResponse.json();
+                totalStudents = Number(countData.total) || 0;
+              }
+            } catch (err) {
+              console.error("Student count error:", err);
+            }
+          }
+
+          return {
+            ...session,
+            ...sessionDetails,
+            present: attendance.length,
+            total: totalStudents,
+          };
+        })
+      );
 
       /*
       ================================================
@@ -222,46 +179,40 @@ function AttendanceSessions() {
       ================================================
       */
 
-      detailedSessions.sort(
-        (a, b) => {
-          const dateA = new Date(
-            `${a.class_date}T${a.start_time}`
-          );
+      detailedSessions.sort((a, b) => {
+        const dateA = new Date(
+          `${a.class_date}T${a.start_time}`
+        );
 
-          const dateB = new Date(
-            `${b.class_date}T${b.start_time}`
-          );
+        const dateB = new Date(
+          `${b.class_date}T${b.start_time}`
+        );
 
-          return dateB - dateA;
-        }
-      );
+        return dateB - dateA;
+      });
 
       setSessions(detailedSessions);
     } catch (err) {
       console.error(err);
-
-      setError(
-        "Unable to load attendance sessions."
-      );
+      setError("Unable to load attendance sessions.");
     } finally {
       setLoading(false);
     }
   }, []);
 
-
   useEffect(() => {
-  let isMounted = true;
+    let isMounted = true;
 
-  Promise.resolve().then(() => {
-    if (isMounted) {
-      loadSessions();
-    }
-  });
+    Promise.resolve().then(() => {
+      if (isMounted) {
+        loadSessions();
+      }
+    });
 
-  return () => {
-    isMounted = false;
-  };
-}, [loadSessions]);
+    return () => {
+      isMounted = false;
+    };
+  }, [loadSessions]);
 
   /*
   ================================================
@@ -272,18 +223,13 @@ function AttendanceSessions() {
   const formatDate = (date) => {
     if (!date) return "—";
 
-    const formattedDate = new Date(
-      `${date}T00:00:00`
-    );
+    const formattedDate = new Date(`${date}T00:00:00`);
 
-    return formattedDate.toLocaleDateString(
-      "en-IN",
-      {
-        day: "2-digit",
-        month: "short",
-        year: "numeric",
-      }
-    );
+    return formattedDate.toLocaleDateString("en-IN", {
+      day: "2-digit",
+      month: "short",
+      year: "numeric",
+    });
   };
 
   /*
@@ -295,26 +241,17 @@ function AttendanceSessions() {
   const formatTime = (time) => {
     if (!time) return "—";
 
-    const [hours, minutes] =
-      String(time).split(":");
+    const [hours, minutes] = String(time).split(":");
 
     const date = new Date();
 
-    date.setHours(
-      Number(hours),
-      Number(minutes),
-      0,
-      0
-    );
+    date.setHours(Number(hours), Number(minutes), 0, 0);
 
-    return date.toLocaleTimeString(
-      "en-IN",
-      {
-        hour: "numeric",
-        minute: "2-digit",
-        hour12: true,
-      }
-    );
+    return date.toLocaleTimeString("en-IN", {
+      hour: "numeric",
+      minute: "2-digit",
+      hour12: true,
+    });
   };
 
   /*
@@ -342,28 +279,13 @@ function AttendanceSessions() {
 
     const now = new Date();
 
-    /*
-    Class hasn't started
-    */
-
     if (now < startDateTime) {
       return "Upcoming";
     }
 
-    /*
-    Class is currently running
-    */
-
-    if (
-      now >= startDateTime &&
-      now <= endDateTime
-    ) {
+    if (now >= startDateTime && now <= endDateTime) {
       return "Active";
     }
-
-    /*
-    Class has ended
-    */
 
     return "Completed";
   };
@@ -389,24 +311,16 @@ function AttendanceSessions() {
   */
 
   const openLiveAttendance = (session) => {
-    navigate(
-      "/teacher/live-attendance",
-      {
-        state: {
-          sessionId: session.id,
-          subject:
-            session.subject_name,
-          section:
-            session.section,
-          date:
-            session.class_date,
-          startTime:
-            session.start_time,
-          endTime:
-            session.end_time,
-        },
-      }
-    );
+    navigate("/teacher/live-attendance", {
+      state: {
+        sessionId: session.id,
+        subject: session.subject_name,
+        section: session.section,
+        date: session.class_date,
+        startTime: session.start_time,
+        endTime: session.end_time,
+      },
+    });
   };
 
   /*
@@ -416,26 +330,17 @@ function AttendanceSessions() {
   */
 
   const openQR = (session) => {
-    navigate(
-      "/teacher/qr",
-      {
-        state: {
-          sessionId: session.id,
-          subject:
-            session.subject_name,
-          section:
-            session.section,
-          date:
-            session.class_date,
-          startTime:
-            session.start_time,
-          endTime:
-            session.end_time,
-          qrValidity:
-            session.qr_validity,
-        },
-      }
-    );
+    navigate("/teacher/qr", {
+      state: {
+        sessionId: session.id,
+        subject: session.subject_name,
+        section: session.section,
+        date: session.class_date,
+        startTime: session.start_time,
+        endTime: session.end_time,
+        qrValidity: session.qr_validity,
+      },
+    });
   };
 
   /*
@@ -446,15 +351,11 @@ function AttendanceSessions() {
 
   return (
     <div className="sessions-page">
-
       <div className="sessions-container">
 
         {/* Back */}
 
-        <Link
-          to="/teacher"
-          className="sessions-back"
-        >
+        <Link to="/teacher" className="sessions-back">
           <ArrowLeft size={18} />
           Back to Dashboard
         </Link>
@@ -462,18 +363,12 @@ function AttendanceSessions() {
         {/* Header */}
 
         <div className="sessions-header">
-
           <div>
-
-            <h1>
-              Attendance Sessions
-            </h1>
+            <h1>Attendance Sessions</h1>
 
             <p>
-              View and manage attendance
-              sessions created by you.
+              View and manage attendance sessions created by you.
             </p>
-
           </div>
 
           <Link
@@ -482,7 +377,6 @@ function AttendanceSessions() {
           >
             + Create Session
           </Link>
-
         </div>
 
         {/* Loading */}
@@ -514,160 +408,110 @@ function AttendanceSessions() {
 
         {/* No Sessions */}
 
-        {!loading &&
-          !error &&
-          sessions.length === 0 && (
-            <div
+        {!loading && !error && sessions.length === 0 && (
+          <div
+            style={{
+              textAlign: "center",
+              padding: "50px 20px",
+            }}
+          >
+            <ClipboardCheck
+              size={42}
               style={{
-                textAlign: "center",
-                padding: "50px 20px",
+                marginBottom: "12px",
               }}
-            >
-              <ClipboardCheck
-                size={42}
-                style={{
-                  marginBottom: "12px",
-                }}
-              />
+            />
 
-              <h2>
-                No sessions yet
-              </h2>
+            <h2>No sessions yet</h2>
 
-              <p>
-                Create your first attendance
-                session to get started.
-              </p>
-            </div>
-          )}
+            <p>
+              Create your first attendance session to get started.
+            </p>
+          </div>
+        )}
 
         {/* Sessions List */}
 
         <div className="sessions-list">
-
           {sessions.map((session) => {
-
-            const status =
-              getSessionStatus(session);
+            const status = getSessionStatus(session);
 
             const attendancePercentage =
               session.total > 0
                 ? Math.round(
-                    (session.present /
-                      session.total) *
-                      100
+                    (session.present / session.total) * 100
                   )
                 : 0;
 
             return (
-              <div
-                className="session-card"
-                key={session.id}
-              >
+              <div className="session-card" key={session.id}>
 
                 {/* Top */}
 
                 <div className="session-card-top">
-
                   <div className="session-icon">
-
-                    <ClipboardCheck
-                      size={24}
-                    />
-
+                    <ClipboardCheck size={24} />
                   </div>
 
                   <div className="session-title">
-
                     <h2>
-                      {session.subject_name ||
-                        "Unknown Subject"}
+                      {session.subject_name || "Unknown Subject"}
                     </h2>
 
                     <span>
-                      Section{" "}
-                      {session.section}
+                      Section {session.section}
                     </span>
-
                   </div>
 
                   <span
-                    className={`status ${getStatusClass(
-                      status
-                    )}`}
+                    className={`status ${getStatusClass(status)}`}
                   >
                     {status}
                   </span>
-
                 </div>
 
                 {/* Details */}
 
                 <div className="session-card-details">
-
                   <div>
-
                     <Clock size={17} />
-
                     <span>
-                      {formatDate(
-                        session.class_date
-                      )}
+                      {formatDate(session.class_date)}
                     </span>
-
                   </div>
 
                   <div>
-
                     <Clock size={17} />
-
                     <span>
-                      {formatTime(
-                        session.start_time
-                      )}{" "}
-                      –{" "}
-                      {formatTime(
-                        session.end_time
-                      )}
+                      {formatTime(session.start_time)} –{" "}
+                      {formatTime(session.end_time)}
                     </span>
-
                   </div>
 
                   <div>
-
                     <Users size={17} />
-
                     <span>
-                      {session.present} /{" "}
-                      {session.total} Present
+                      {session.present} / {session.total} Present
                     </span>
-
                   </div>
-
                 </div>
 
                 {/* Bottom */}
 
                 <div className="session-card-bottom">
-
                   <div className="attendance-progress">
-
                     <div className="progress-bar">
-
                       <div
                         className="progress-fill"
                         style={{
                           width: `${attendancePercentage}%`,
                         }}
                       ></div>
-
                     </div>
 
                     <span>
-                      {attendancePercentage}%
-                      Attendance
+                      {attendancePercentage}% Attendance
                     </span>
-
                   </div>
 
                   <div
@@ -677,12 +521,9 @@ function AttendanceSessions() {
                       alignItems: "center",
                     }}
                   >
-
                     <button
                       className="view-session-btn"
-                      onClick={() =>
-                        openQR(session)
-                      }
+                      onClick={() => openQR(session)}
                     >
                       <QrCode size={17} />
                       View QR
@@ -690,28 +531,20 @@ function AttendanceSessions() {
 
                     <button
                       className="view-session-btn"
-                      onClick={() =>
-                        openLiveAttendance(
-                          session
-                        )
-                      }
+                      onClick={() => openLiveAttendance(session)}
                     >
                       <Eye size={17} />
                       Live Attendance
                     </button>
-
                   </div>
-
                 </div>
 
               </div>
             );
           })}
-
         </div>
 
       </div>
-
     </div>
   );
 }
