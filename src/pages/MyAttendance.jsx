@@ -32,9 +32,22 @@ function MyAttendance() {
         return;
       }
 
+      const token = sessionStorage.getItem("token");
+
+      if (!token) {
+        setError("Authentication token missing. Please login again.");
+        setLoading(false);
+        return;
+      }
+
       try {
         const response = await fetch(
-          `${API_BASE_URL}/api/attendance/student/${user.id}/details`
+          `${API_BASE_URL}/api/attendance/student/${user.id}/details`,
+          {
+            headers: {
+              Authorization: `Bearer ${token}`,
+            },
+          }
         );
 
         const data = await response.json();
@@ -50,10 +63,7 @@ function MyAttendance() {
         setAttendance(data);
       } catch (err) {
         console.error("Attendance fetch error:", err);
-
-        setError(
-          "Cannot connect to attendance server."
-        );
+        setError("Cannot connect to attendance server.");
       } finally {
         setLoading(false);
       }
