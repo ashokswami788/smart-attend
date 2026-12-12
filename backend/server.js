@@ -1,4 +1,3 @@
-
 const jwt = require("jsonwebtoken");
 const bcrypt = require("bcryptjs");
 const express = require("express");
@@ -46,18 +45,49 @@ db.getConnection((err, connection) => {
   }
 
   console.log("MySQL connected successfully!");
-
   connection.release();
 });
 
-db.connect((err) => {
-  if (err) {
-    console.error("MySQL connection failed:", err.message);
-    return;
+/*
+==================================================
+TIME HELPER FUNCTIONS
+==================================================
+*/
+
+// Convert an India date and time into a UTC timestamp.
+// India uses UTC+05:30 and does not observe daylight saving time.
+function indiaDateTimeToTimestamp(dateValue, timeValue) {
+  const date = String(dateValue).slice(0, 10);
+  let time = String(timeValue).slice(0, 8);
+
+  if (time.length === 5) {
+    time += ":00";
   }
 
-  console.log("MySQL connected successfully!");
-});
+  return new Date(`${date}T${time}+05:30`).getTime();
+}
+
+// Get the current date and time in India.
+function getIndiaDateTime() {
+  const parts = new Intl.DateTimeFormat("en-GB", {
+    timeZone: "Asia/Kolkata",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+    hourCycle: "h23",
+  }).formatToParts(new Date());
+
+  const getPart = (type) =>
+    parts.find((part) => part.type === type).value;
+
+  return {
+    date: `${getPart("year")}-${getPart("month")}-${getPart("day")}`,
+    time: `${getPart("hour")}:${getPart("minute")}:${getPart("second")}`,
+  };
+}
 
 /*
 ==================================================
@@ -730,8 +760,6 @@ app.post(
   authorizeRole("student"),
   (req, res) => {
     const { session_id } = req.body;
-
-    // Student identity comes from the verified JWT.
     const student_id = req.user.id;
 
     if (!session_id) {
@@ -753,7 +781,6 @@ app.post(
         attendance_sessions.start_time,
         attendance_sessions.end_time,
         attendance_sessions.qr_validity,
-        attendance_sessions.created_at,
 
         users.id AS student_id,
         users.section AS student_section,
@@ -806,66 +833,80 @@ app.post(
           });
         }
 
-        const createdAt = new Date(record.created_at);
-        const now = new Date();
+        const now = Date.now();
+        const indiaTime = getIndiaDateTime();
 
-        const qrValidityMinutes = Number(record.qr_validity);
+        const classDate = String(record.class_date).slice(0, 10);
+        const classStartTime = String(record.start_time).slice(0, 8);
+        const classEndTime = String(record.end_time).slice(0, 8);
 
-        const expiryTime = new Date(
-          createdAt.getTime() +
-            qrValidityMinutes * 60 * 1000
-        );
-
-        if (now > expiryTime) {
-          return res.status(410).json({
-            message:
-              "This QR code has expired. Please ask the teacher to generate a new session.",
-          });
-        }
-
-        const indiaDateTime = new Intl.DateTimeFormat(
-          "en-GB",
-          {
-            timeZone: "Asia/Kolkata",
-            year: "numeric",
-            month: "2-digit",
-            day: "2-digit",
-            hour: "2-digit",
-            minute: "2-digit",
-            second: "2-digit",
-            hourCycle: "h23",
-          }
-        ).formatToParts(now);
-
-        const getPart = (type) =>
-          indiaDateTime.find(
-            (part) => part.type === type
-          ).value;
-
-        const currentDate =
-          `${getPart("year")}-${getPart("month")}-${getPart("day")}`;
-
-        const currentTime =
-          `${getPart("hour")}:${getPart("minute")}:${getPart("second")}`;
-
-        const classDate = record.class_date;
-
-        if (currentDate !== classDate) {
+        if (indiaTime.date !== classDate) {
           return res.status(403).json({
             message: "Attendance is not available for this class today.",
           });
         }
 
-        if (currentTime < record.start_time) {
-          return res.status(403).json({
-            message:
-              `Class has not started yet. It starts at ${record.start_time}.`,
+        const qrValidityMinutes = Number(record.qr_validity);
+
+        if (
+          !Number.isFinite(qrValidityMinutes) ||
+          qrValidityMinutes <= 0
+        ) {
+          return res.status(500).json({
+            message: "Invalid QR validity configured for this session.",
           });
         }
 
-        if (currentTime > record.end_time) {
+        // Convert scheduled class times into IST timestamps.
+        const startTimestamp = indiaDateTimeToTimestamp(
+          classDate,
+          classStartTime
+        );
+
+        const endTimestamp = indiaDateTimeToTimestamp(
+          classDate,
+          classEndTime
+        );
+
+        if (
+          !Number.isFinite(startTimestamp) ||
+          !Number.isFinite(endTimestamp) ||
+          endTimestamp <= startTimestamp
+        ) {
+          return res.status(500).json({
+            message: "Invalid attendance session timing.",
+          });
+        }
+
+        // Attendance cannot be marked before class starts.
+        if (now < startTimestamp) {
+          return res.status(403).json({
+            message:
+              `Class has not started yet. It starts at ${classStartTime}.`,
+          });
+        }
+
+        // Attendance cannot be marked after class ends.
+        if (now >= endTimestamp) {
           return res.status(403).json({
             message: "This class has already ended.",
+          });
+        }
+
+        // QR validity starts at the scheduled class start time.
+        const validityEndTimestamp =
+          startTimestamp + qrValidityMinutes * 60 * 1000;
+
+        // QR cannot remain valid beyond the class end time.
+        const expiryTimestamp = Math.min(
+          validityEndTimestamp,
+          endTimestamp
+        );
+
+        if (now >= expiryTimestamp) {
+          return res.status(410).json({
+            message:
+              "This QR code has expired. Please ask the teacher to generate a new session.",
           });
         }
 
@@ -1118,16 +1159,22 @@ app.get(
                         });
                       }
 
-                      const now = new Date();
+                      const now = Date.now();
 
                       const formattedSessions = recentSessions.map(
                         (session) => {
-                          const classStart = new Date(
-                            `${session.class_date}T${session.start_time}`
+                          const classDate = String(
+                            session.class_date
+                          ).slice(0, 10);
+
+                          const classStart = indiaDateTimeToTimestamp(
+                            classDate,
+                            session.start_time
                           );
 
-                          const classEnd = new Date(
-                            `${session.class_date}T${session.end_time}`
+                          const classEnd = indiaDateTimeToTimestamp(
+                            classDate,
+                            session.end_time
                           );
 
                           let status = "Upcoming";

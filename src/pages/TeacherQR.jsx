@@ -1,3 +1,4 @@
+
 import { useEffect, useState } from "react";
 import { Link, useLocation } from "react-router-dom";
 import { QRCodeCanvas } from "qrcode.react";
@@ -9,6 +10,7 @@ import {
   Clock,
   Timer,
 } from "lucide-react";
+import API_BASE_URL from "../api";
 
 function TeacherQR() {
   const location = useLocation();
@@ -23,24 +25,107 @@ function TeacherQR() {
     qrValidity,
   } = location.state || {};
 
-  const [timeLeft, setTimeLeft] = useState(
-    Number(qrValidity || 10) * 60
+  const [currentTime, setCurrentTime] = useState(Date.now());
+  const [attendanceCount, setAttendanceCount] = useState(0);
+
+  const token = sessionStorage.getItem("token");
+
+  // Convert scheduled Indian date and time into timestamps.
+  const makeTimestamp = (time) => {
+    if (!date || !time) return NaN;
+
+    const formattedTime =
+      time.length === 5 ? `${time}:00` : time;
+
+    return new Date(
+      `${date}T${formattedTime}+05:30`
+    ).getTime();
+  };
+
+  const startTimestamp = makeTimestamp(startTime);
+  const endTimestamp = makeTimestamp(endTime);
+
+  const validityMinutes = Number(qrValidity || 10);
+
+  const scheduleValid =
+    Number.isFinite(startTimestamp) &&
+    Number.isFinite(endTimestamp) &&
+    endTimestamp > startTimestamp &&
+    Number.isFinite(validityMinutes) &&
+    validityMinutes > 0;
+
+  const validityEndTimestamp =
+    startTimestamp + validityMinutes * 60 * 1000;
+
+  const expiryTimestamp = Math.min(
+    validityEndTimestamp,
+    endTimestamp
   );
 
+  // Update clock every second.
   useEffect(() => {
     const timer = setInterval(() => {
-      setTimeLeft((previous) => {
-        if (previous <= 1) {
-          clearInterval(timer);
-          return 0;
-        }
-
-        return previous - 1;
-      });
+      setCurrentTime(Date.now());
     }, 1000);
 
     return () => clearInterval(timer);
   }, []);
+
+  // Fetch attendance count automatically.
+  useEffect(() => {
+    if (!sessionId || !token) return;
+
+    const fetchAttendanceCount = async () => {
+      try {
+        const response = await fetch(
+          `${API_BASE_URL}/api/attendance/session/${sessionId}`,
+          {
+            headers: {
+              Authorization: `Bearer ${token}`,
+            },
+          }
+        );
+
+        if (!response.ok) {
+          console.error("Failed to fetch attendance count.");
+          return;
+        }
+
+        const data = await response.json();
+
+        if (Array.isArray(data)) {
+          setAttendanceCount(data.length);
+        }
+      } catch (error) {
+        console.error("Attendance count error:", error);
+      }
+    };
+
+    fetchAttendanceCount();
+
+    const interval = setInterval(
+      fetchAttendanceCount,
+      3000
+    );
+
+    return () => clearInterval(interval);
+  }, [sessionId, token]);
+
+  const beforeStart =
+    scheduleValid && currentTime < startTimestamp;
+
+  const qrActive =
+    scheduleValid &&
+    currentTime >= startTimestamp &&
+    currentTime < expiryTimestamp;
+
+  const showQR = beforeStart || qrActive;
+
+  const timeLeft = beforeStart
+    ? Math.ceil((startTimestamp - currentTime) / 1000)
+    : qrActive
+    ? Math.ceil((expiryTimestamp - currentTime) / 1000)
+    : 0;
 
   const minutes = Math.floor(timeLeft / 60);
   const seconds = timeLeft % 60;
@@ -58,11 +143,7 @@ function TeacherQR() {
       <div className="qr-page">
         <div className="qr-card">
           <h2>No active session</h2>
-
-          <p>
-            Please create an attendance session first.
-          </p>
-
+          <p>Please create an attendance session first.</p>
           <Link to="/teacher/create-session">
             Create Session
           </Link>
@@ -73,60 +154,80 @@ function TeacherQR() {
 
   return (
     <div className="qr-page">
-
       <div className="qr-container">
 
-        {/* Back */}
         <Link to="/teacher" className="qr-back">
           <ArrowLeft size={18} />
           Back to Dashboard
         </Link>
 
-        {/* Header */}
         <div className="qr-header">
           <h1>Attendance Session</h1>
-
-          <p>
-            Display this QR code to your students.
-          </p>
+          <p>Display this QR code to your students.</p>
         </div>
 
         <div className="qr-layout">
 
-          {/* QR Card */}
           <div className="teacher-qr-card">
 
             <div className="qr-status">
-              ● Attendance Active
+              {!scheduleValid
+                ? "● Invalid session timing"
+                : beforeStart
+                ? "● Attendance Not Started"
+                : qrActive
+                ? "● Attendance Active"
+                : "● QR Code Expired"}
             </div>
 
-            <div className="qr-code-box">
-              <QRCodeCanvas
-                value={qrData}
-                size={280}
-                level="H"
-              />
-            </div>
+            {showQR ? (
+              <>
+                <div className="qr-code-box">
+                  <QRCodeCanvas
+                    value={qrData}
+                    size={280}
+                    level="H"
+                  />
+                </div>
 
-            <h2>
-              Scan to Mark Attendance
-            </h2>
+                <h2>Scan to Mark Attendance</h2>
+              </>
+            ) : (
+              <div className="qr-code-box">
+                <h2>
+                  {scheduleValid
+                    ? "QR Code Expired"
+                    : "Invalid Session Timing"}
+                </h2>
+                <p>
+                  {scheduleValid
+                    ? "The attendance window has ended."
+                    : "Please check the session date and timing."}
+                </p>
+              </div>
+            )}
 
-            <div className="qr-timer">
-              <Timer size={20} />
+            {scheduleValid && showQR && (
+              <>
+                <div className="qr-timer">
+                  <Timer size={20} />
+                  <span>
+                    {minutes}:{seconds
+                      .toString()
+                      .padStart(2, "0")}
+                  </span>
+                </div>
 
-              <span>
-                {minutes}:{seconds.toString().padStart(2, "0")}
-              </span>
-            </div>
-
-            <p className="qr-timer-text">
-              QR attendance window remaining
-            </p>
+                <p className="qr-timer-text">
+                  {beforeStart
+                    ? "Time until class starts"
+                    : "QR attendance window remaining"}
+                </p>
+              </>
+            )}
 
           </div>
 
-          {/* Session Details */}
           <div className="session-details-card">
 
             <h2>Session Details</h2>
@@ -134,7 +235,6 @@ function TeacherQR() {
             {sessionId && (
               <div className="detail-item">
                 <BookOpen size={20} />
-
                 <div>
                   <span>Session ID</span>
                   <strong>{sessionId}</strong>
@@ -144,7 +244,6 @@ function TeacherQR() {
 
             <div className="detail-item">
               <BookOpen size={20} />
-
               <div>
                 <span>Subject</span>
                 <strong>{subject}</strong>
@@ -153,7 +252,6 @@ function TeacherQR() {
 
             <div className="detail-item">
               <Users size={20} />
-
               <div>
                 <span>Class / Section</span>
                 <strong>{section}</strong>
@@ -162,7 +260,6 @@ function TeacherQR() {
 
             <div className="detail-item">
               <CalendarDays size={20} />
-
               <div>
                 <span>Date</span>
                 <strong>{date}</strong>
@@ -171,7 +268,6 @@ function TeacherQR() {
 
             <div className="detail-item">
               <Clock size={20} />
-
               <div>
                 <span>Class Timing</span>
                 <strong>
@@ -182,20 +278,15 @@ function TeacherQR() {
 
             <div className="detail-item">
               <Timer size={20} />
-
               <div>
                 <span>QR Validity</span>
-                <strong>
-                  {qrValidity} minutes
-                </strong>
+                <strong>{qrValidity} minutes</strong>
               </div>
             </div>
 
           </div>
-
         </div>
 
-        {/* Attendance */}
         <Link
           to="/teacher/live-attendance"
           state={{
@@ -210,20 +301,18 @@ function TeacherQR() {
         >
           <div>
             <h2>Live Attendance</h2>
-
             <p>
               Students who scan the QR will appear here.
             </p>
           </div>
 
           <div className="attendance-count">
-            <strong>0</strong>
+            <strong>{attendanceCount}</strong>
             <span>Students Present</span>
           </div>
         </Link>
 
       </div>
-
     </div>
   );
 }

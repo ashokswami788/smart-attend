@@ -26,6 +26,19 @@ function CreateSession() {
   const handleSubmit = async (e) => {
     e.preventDefault();
 
+    // Validate QR validity
+    const validityMinutes = Number(qrValidity);
+
+    if (
+      !Number.isInteger(validityMinutes) ||
+      validityMinutes < 1
+    ) {
+      alert(
+        "Please enter a valid QR validity of at least 1 minute."
+      );
+      return;
+    }
+
     const user = JSON.parse(
       sessionStorage.getItem("user")
     );
@@ -45,7 +58,7 @@ function CreateSession() {
       class_date: date,
       start_time: startTime,
       end_time: endTime,
-      qr_validity: qrValidity,
+      qr_validity: validityMinutes,
     };
 
     setLoading(true);
@@ -83,7 +96,7 @@ function CreateSession() {
           date: date,
           startTime: startTime,
           endTime: endTime,
-          qrValidity: qrValidity,
+          qrValidity: validityMinutes,
         },
       });
     } catch (error) {
@@ -112,7 +125,6 @@ function CreateSession() {
           margin: "0 auto",
         }}
       >
-
         {/* Back */}
         <Link
           to="/teacher"
@@ -166,7 +178,6 @@ function CreateSession() {
           }}
         >
           <form onSubmit={handleSubmit}>
-
             {/* Subject */}
             <div style={{ marginBottom: "24px" }}>
               <label
@@ -192,8 +203,7 @@ function CreateSession() {
                 style={{
                   width: "100%",
                   padding: "13px 14px",
-                  border:
-                    "1px solid #cbd5e1",
+                  border: "1px solid #cbd5e1",
                   borderRadius: "9px",
                   fontSize: "15px",
                   background: "#ffffff",
@@ -250,8 +260,7 @@ function CreateSession() {
                 style={{
                   width: "100%",
                   padding: "13px 14px",
-                  border:
-                    "1px solid #cbd5e1",
+                  border: "1px solid #cbd5e1",
                   borderRadius: "9px",
                   fontSize: "15px",
                   boxSizing: "border-box",
@@ -286,8 +295,7 @@ function CreateSession() {
                 style={{
                   width: "100%",
                   padding: "13px 14px",
-                  border:
-                    "1px solid #cbd5e1",
+                  border: "1px solid #cbd5e1",
                   borderRadius: "9px",
                   fontSize: "15px",
                   boxSizing: "border-box",
@@ -300,13 +308,11 @@ function CreateSession() {
             <div
               style={{
                 display: "grid",
-                gridTemplateColumns:
-                  "1fr 1fr",
+                gridTemplateColumns: "1fr 1fr",
                 gap: "20px",
                 marginBottom: "24px",
               }}
             >
-
               {/* Start Time */}
               <div>
                 <label
@@ -333,8 +339,7 @@ function CreateSession() {
                   style={{
                     width: "100%",
                     padding: "13px 14px",
-                    border:
-                      "1px solid #cbd5e1",
+                    border: "1px solid #cbd5e1",
                     borderRadius: "9px",
                     fontSize: "15px",
                     boxSizing: "border-box",
@@ -369,8 +374,7 @@ function CreateSession() {
                   style={{
                     width: "100%",
                     padding: "13px 14px",
-                    border:
-                      "1px solid #cbd5e1",
+                    border: "1px solid #cbd5e1",
                     borderRadius: "9px",
                     fontSize: "15px",
                     boxSizing: "border-box",
@@ -378,7 +382,6 @@ function CreateSession() {
                   }}
                 />
               </div>
-
             </div>
 
             {/* QR Validity */}
@@ -394,36 +397,29 @@ function CreateSession() {
                 }}
               >
                 <Timer size={18} />
-                QR Code Validity
+                QR Code Validity (Minutes)
               </label>
 
-              <select
+              <input
+                type="number"
+                min="1"
+                step="1"
                 value={qrValidity}
                 onChange={(e) =>
                   setQrValidity(e.target.value)
                 }
+                required
+                placeholder="Enter validity in minutes"
                 style={{
                   width: "100%",
                   padding: "13px 14px",
-                  border:
-                    "1px solid #cbd5e1",
+                  border: "1px solid #cbd5e1",
                   borderRadius: "9px",
                   fontSize: "15px",
-                  background: "#ffffff",
-                  color: "#334155",
                   boxSizing: "border-box",
+                  color: "#334155",
                 }}
-              >
-                <option value="5">
-                  5 minutes
-                </option>
-                <option value="10">
-                  10 minutes
-                </option>
-                <option value="15">
-                  15 minutes
-                </option>
-              </select>
+              />
 
               <p
                 style={{
@@ -432,8 +428,8 @@ function CreateSession() {
                   fontSize: "13px",
                 }}
               >
-                Students must scan the QR code
-                within this time.
+                Enter how many minutes the QR code
+                should remain valid.
               </p>
             </div>
 
@@ -467,10 +463,8 @@ function CreateSession() {
                 ? "Creating Session..."
                 : "Start Attendance Session"}
             </button>
-
           </form>
         </div>
-
       </div>
     </div>
   );

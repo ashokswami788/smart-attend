@@ -46,6 +46,7 @@ function LiveAttendance() {
       const response = await fetch(
         `${API_BASE_URL}/api/attendance/session/${sessionId}`,
         {
+          cache: "no-store",
           headers: {
             Authorization: `Bearer ${token}`,
           },
