@@ -10,6 +10,7 @@ import {
   LogOut,
   CalendarDays,
   Clock,
+  MapPin,
 } from "lucide-react";
 import API_BASE_URL from "../api";
 
@@ -51,11 +52,10 @@ function TeacherDashboard() {
   */
 
   useEffect(() => {
-    if (!user?.id || !token) {
-      setLoading(false);
-      navigate("/login");
-      return;
-    }
+  if (!user?.id || !token) {
+    navigate("/login");
+    return;
+  }
 
     fetch(
       `${API_BASE_URL}/api/teacher/dashboard/${user.id}`,
@@ -218,6 +218,14 @@ function TeacherDashboard() {
             <PlusCircle size={20} />
             Create Session
           </Link>
+
+          <Link
+  to="/teacher/register-classroom"
+  className="sidebar-link"
+>
+  <MapPin size={20} />
+  Register Classroom
+</Link>
 
           <Link
             to="/teacher/sessions"

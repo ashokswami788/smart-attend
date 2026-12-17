@@ -44,11 +44,9 @@ function StudentProfile() {
   */
 
   useEffect(() => {
-    if (!loggedInUser?.id || !token) {
-      setError("Please log in to view your profile.");
-      setLoading(false);
-      return;
-    }
+  if (!loggedInUser?.id || !token) {
+    return;
+  }
 
     fetch(
       `${API_BASE_URL}/api/student/profile/${loggedInUser.id}`,
@@ -252,11 +250,28 @@ function StudentProfile() {
     .slice(0, 2)
     .toUpperCase();
 
+
+
+    
+  if (!loggedInUser?.id || !token) {
+  return (
+    <div className="profile-page">
+      <div className="profile-container">
+        <p>Please log in to view your profile.</p>
+        <Link to="/login">Go to Login</Link>
+      </div>
+    </div>
+  );
+}
+
+
+
   /*
   ==================================================
   LOADING
   ==================================================
   */
+
 
   if (loading) {
     return (

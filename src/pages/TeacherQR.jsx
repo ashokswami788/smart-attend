@@ -25,12 +25,16 @@ function TeacherQR() {
     qrValidity,
   } = location.state || {};
 
-  const [currentTime, setCurrentTime] = useState(Date.now());
+  const [currentTime, setCurrentTime] = useState(() => Date.now());
   const [attendanceCount, setAttendanceCount] = useState(0);
+
+  const [qrToken, setQrToken] = useState("");
+  const [qrExpiresAt, setQrExpiresAt] = useState(0);
+  const [serverTimeOffset, setServerTimeOffset] = useState(0);
+  const [qrError, setQrError] = useState("");
 
   const token = sessionStorage.getItem("token");
 
-  // Convert scheduled Indian date and time into timestamps.
   const makeTimestamp = (time) => {
     if (!date || !time) return NaN;
 
@@ -62,16 +66,114 @@ function TeacherQR() {
     endTimestamp
   );
 
-  // Update clock every second.
+
+// Update clock every second.
+useEffect(() => {
+  const timer = setInterval(() => {
+    setCurrentTime(Date.now());
+  }, 1000);
+
+  return () => clearInterval(timer);
+}, []);
+
+  /*
+    Fetch rotating QR token.
+  */
+
   useEffect(() => {
-    const timer = setInterval(() => {
-      setCurrentTime(Date.now());
-    }, 1000);
+    if (!sessionId || !token || !scheduleValid) {
+      return;
+    }
 
-    return () => clearInterval(timer);
-  }, []);
+    let isMounted = true;
 
-  // Fetch attendance count automatically.
+    const fetchQrToken = async () => {
+      const now = Date.now();
+
+      if (now < startTimestamp || now >= expiryTimestamp) {
+        if (isMounted) {
+          setQrToken("");
+          setQrExpiresAt(0);
+        }
+        return;
+      }
+
+      try {
+        const response = await fetch(
+          `${API_BASE_URL}/api/sessions/${sessionId}/qr-token`,
+          {
+            headers: {
+              Authorization: `Bearer ${token}`,
+            },
+          }
+        );
+
+        const data = await response.json();
+
+        if (!response.ok) {
+          if (isMounted) {
+            setQrError(
+              data.message || "Failed to generate QR code."
+            );
+            setQrToken("");
+            setQrExpiresAt(0);
+          }
+          return;
+        }
+
+        if (
+          typeof data.qrToken !== "string" ||
+          !data.qrToken.includes(".") ||
+          !data.expiresAt
+        ) {
+          throw new Error("Invalid QR token response.");
+        }
+
+        if (isMounted) {
+          setQrToken(data.qrToken);
+          console.log("API token received:", data.qrToken.length);
+          console.log("Session ID:", data.sessionId);
+          console.log("Expiry:", data.expiresAt);
+          console.log("Server time:", data.serverTime);
+          setQrExpiresAt(Number(data.expiresAt));
+
+          setServerTimeOffset(
+            Number(data.serverTime) - Date.now()
+          );
+
+          setQrError("");
+        }
+      } catch (error) {
+        console.error("QR token fetch error:", error);
+
+        if (isMounted) {
+          setQrError(
+            error.message || "Unable to connect to QR service."
+          );
+        }
+      }
+    };
+
+    fetchQrToken();
+
+    const interval = setInterval(fetchQrToken, 2000);
+
+    return () => {
+      isMounted = false;
+      clearInterval(interval);
+    };
+  }, [
+    sessionId,
+    token,
+    scheduleValid,
+    startTimestamp,
+    expiryTimestamp,
+  ]);
+
+  /*
+    Fetch attendance count.
+  */
+
   useEffect(() => {
     if (!sessionId || !token) return;
 
@@ -86,10 +188,7 @@ function TeacherQR() {
           }
         );
 
-        if (!response.ok) {
-          console.error("Failed to fetch attendance count.");
-          return;
-        }
+        if (!response.ok) return;
 
         const data = await response.json();
 
@@ -119,7 +218,19 @@ function TeacherQR() {
     currentTime >= startTimestamp &&
     currentTime < expiryTimestamp;
 
-  const showQR = beforeStart || qrActive;
+  const serverAdjustedTime =
+    currentTime + serverTimeOffset;
+
+  const tokenActive =
+    Boolean(qrToken) &&
+    Boolean(qrExpiresAt) &&
+    serverAdjustedTime < qrExpiresAt;
+
+  /*
+    Show QR only when a valid token exists.
+  */
+
+  const showQR = qrActive && tokenActive;
 
   const timeLeft = beforeStart
     ? Math.ceil((startTimestamp - currentTime) / 1000)
@@ -130,13 +241,20 @@ function TeacherQR() {
   const minutes = Math.floor(timeLeft / 60);
   const seconds = timeLeft % 60;
 
-  const [qrData] = useState(() => {
-    if (sessionId) {
-      return `SMARTATTEND|${sessionId}`;
-    }
+  const qrTokenTimeLeft = tokenActive
+    ? Math.max(
+        0,
+        Math.ceil(
+          (qrExpiresAt - serverAdjustedTime) / 1000
+        )
+      )
+    : 0;
 
-    return `SMARTATTEND|${subject}|${section}|${date}|${startTime}|${endTime}|${Date.now()}`;
-  });
+  /*
+    QR debugging information.
+  */
+
+  
 
   if (!location.state) {
     return (
@@ -175,8 +293,10 @@ function TeacherQR() {
                 ? "● Invalid session timing"
                 : beforeStart
                 ? "● Attendance Not Started"
-                : qrActive
+                : showQR
                 ? "● Attendance Active"
+                : qrActive
+                ? "● Generating Secure QR..."
                 : "● QR Code Expired"}
             </div>
 
@@ -184,30 +304,66 @@ function TeacherQR() {
               <>
                 <div className="qr-code-box">
                   <QRCodeCanvas
-                    value={qrData}
-                    size={280}
-                    level="H"
+                    value={`SMARTATTEND|${qrToken}`}
+                    size={400}
+                    level="M"
+                    includeMargin={true}
                   />
                 </div>
 
                 <h2>Scan to Mark Attendance</h2>
+
+                <p className="qr-timer-text">
+                  QR refreshes in {qrTokenTimeLeft} seconds
+                </p>
               </>
             ) : (
               <div className="qr-code-box">
-                <h2>
-                  {scheduleValid
-                    ? "QR Code Expired"
-                    : "Invalid Session Timing"}
-                </h2>
-                <p>
-                  {scheduleValid
-                    ? "The attendance window has ended."
-                    : "Please check the session date and timing."}
-                </p>
+                {beforeStart ? (
+                  <>
+                    <h2>Class Not Started</h2>
+                    <p>
+                      The QR code will appear when class starts.
+                    </p>
+                  </>
+                ) : qrActive ? (
+                  <>
+                    <h2>
+                      {qrError
+                        ? "QR Generation Failed"
+                        : "Generating Secure QR..."}
+                    </h2>
+
+                    <p>
+                      {qrError ||
+                        "Waiting for a secure QR token from the server."}
+                    </p>
+                  </>
+                ) : (
+                  <>
+                    <h2>
+                      {scheduleValid
+                        ? "QR Code Expired"
+                        : "Invalid Session Timing"}
+                    </h2>
+
+                    <p>
+                      {scheduleValid
+                        ? "The attendance window has ended."
+                        : "Please check the session date and timing."}
+                    </p>
+                  </>
+                )}
               </div>
             )}
 
-            {scheduleValid && showQR && (
+            {qrError && qrActive && (
+              <p className="qr-timer-text">
+                {qrError}
+              </p>
+            )}
+
+            {scheduleValid && (beforeStart || qrActive) && (
               <>
                 <div className="qr-timer">
                   <Timer size={20} />

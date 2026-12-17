@@ -1,5 +1,5 @@
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import {
   ArrowLeft,
@@ -9,6 +9,7 @@ import {
   Clock,
   Timer,
   Play,
+  MapPin,
 } from "lucide-react";
 import API_BASE_URL from "../api";
 
@@ -21,12 +22,79 @@ function CreateSession() {
   const [startTime, setStartTime] = useState("");
   const [endTime, setEndTime] = useState("");
   const [qrValidity, setQrValidity] = useState("10");
+
+  const [classrooms, setClassrooms] = useState([]);
+  const [classroomId, setClassroomId] = useState("");
+  const [loadingClassrooms, setLoadingClassrooms] = useState(true);
+  const [classroomError, setClassroomError] = useState("");
+
   const [loading, setLoading] = useState(false);
+
+ 
+
+  // Fetch classrooms registered by the logged-in teacher.
+  useEffect(() => {
+    const fetchClassrooms = async () => {
+      const token = sessionStorage.getItem("token");
+
+      if (!token) {
+        alert("Please login first.");
+        navigate("/login");
+        return;
+      }
+
+      try {
+        const response = await fetch(
+          `${API_BASE_URL}/api/classrooms`,
+          {
+            headers: {
+              Authorization: `Bearer ${token}`,
+            },
+          }
+        );
+
+        const data = await response.json();
+
+        if (!response.ok) {
+          throw new Error(
+            data.message || "Failed to load classrooms."
+          );
+        }
+
+        const classroomList = Array.isArray(data)
+  ? data
+  : Array.isArray(data.classrooms)
+    ? data.classrooms
+    : [];
+
+        setClassrooms(classroomList);
+
+        if (classroomList.length === 0) {
+          setClassroomError(
+            "No classrooms registered. Please register a classroom before creating an attendance session."
+          );
+        }
+      } catch (error) {
+        console.error("Classroom fetch error:", error);
+
+        setClassroomError(
+          error.message || "Unable to load classrooms."
+        );
+      } finally {
+        setLoadingClassrooms(false);
+      }
+    };
+
+    fetchClassrooms();
+  }, [navigate]);
+
+
+
 
   const handleSubmit = async (e) => {
     e.preventDefault();
 
-    // Validate QR validity
+    // Validate QR validity.
     const validityMinutes = Number(qrValidity);
 
     if (
@@ -39,26 +107,29 @@ function CreateSession() {
       return;
     }
 
-    const user = JSON.parse(
-      sessionStorage.getItem("user")
-    );
+    // Validate classroom selection.
+    if (!classroomId) {
+      alert("Please select a classroom.");
+      return;
+    }
 
     const token = sessionStorage.getItem("token");
 
-    if (!user || !token) {
+    if (!token) {
       alert("Please login first.");
       navigate("/login");
       return;
     }
 
+    // Prepare attendance session data.
     const sessionData = {
-      teacher_id: user.id,
       subject_id: subject,
       section: section,
       class_date: date,
       start_time: startTime,
       end_time: endTime,
       qr_validity: validityMinutes,
+      classroom_id: Number(classroomId),
     };
 
     setLoading(true);
@@ -79,13 +150,9 @@ function CreateSession() {
       const data = await response.json();
 
       if (!response.ok) {
-        alert(
-          data.message ||
-            "Failed to create session."
+        throw new Error(
+          data.message || "Failed to create session."
         );
-
-        setLoading(false);
-        return;
       }
 
       navigate("/teacher/qr", {
@@ -100,12 +167,12 @@ function CreateSession() {
         },
       });
     } catch (error) {
-      console.error(
-        "Session creation error:",
-        error
-      );
+      console.error("Session creation error:", error);
 
-      alert("Cannot connect to backend.");
+      alert(
+        error.message || "Cannot connect to backend."
+      );
+    } finally {
       setLoading(false);
     }
   };
@@ -179,6 +246,11 @@ function CreateSession() {
         >
           <form onSubmit={handleSubmit}>
             {/* Subject */}
+
+
+
+
+
             <div style={{ marginBottom: "24px" }}>
               <label
                 style={{
@@ -196,9 +268,7 @@ function CreateSession() {
 
               <select
                 value={subject}
-                onChange={(e) =>
-                  setSubject(e.target.value)
-                }
+                onChange={(e) => setSubject(e.target.value)}
                 required
                 style={{
                   width: "100%",
@@ -211,9 +281,7 @@ function CreateSession() {
                   boxSizing: "border-box",
                 }}
               >
-                <option value="">
-                  Select Subject
-                </option>
+                <option value="">Select Subject</option>
 
                 <option value="1">
                   Data Structures & Algorithms
@@ -253,9 +321,7 @@ function CreateSession() {
                 type="text"
                 placeholder="Example: A"
                 value={section}
-                onChange={(e) =>
-                  setSection(e.target.value)
-                }
+                onChange={(e) => setSection(e.target.value)}
                 required
                 style={{
                   width: "100%",
@@ -267,6 +333,84 @@ function CreateSession() {
                   outline: "none",
                 }}
               />
+            </div>
+
+            {/* Classroom Selection */}
+            <div style={{ marginBottom: "24px" }}>
+              <label
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  gap: "8px",
+                  fontWeight: "600",
+                  color: "#334155",
+                  marginBottom: "9px",
+                }}
+              >
+                <MapPin size={18} />
+                Select Classroom
+              </label>
+
+              <select
+                value={classroomId}
+                onChange={(e) => setClassroomId(e.target.value)}
+                required
+                disabled={
+                  loadingClassrooms || classrooms.length === 0
+                }
+                style={{
+                  width: "100%",
+                  padding: "13px 14px",
+                  border: "1px solid #cbd5e1",
+                  borderRadius: "9px",
+                  fontSize: "15px",
+                  background: "#ffffff",
+                  color: "#334155",
+                  boxSizing: "border-box",
+                  opacity: loadingClassrooms ? 0.7 : 1,
+                }}
+              >
+                <option value="">
+                  {loadingClassrooms
+                    ? "Loading classrooms..."
+                    : "Select Classroom"}
+                </option>
+
+                {classrooms.map((classroom) => (
+                  <option
+                    key={classroom.id}
+                    value={classroom.id}
+                  >
+                    {classroom.classroom_name} (
+                    {classroom.allowed_radius}m radius)
+                  </option>
+                ))}
+              </select>
+
+              {classroomError && (
+                <p
+                  style={{
+                    margin: "8px 0 0",
+                    color: "#dc2626",
+                    fontSize: "13px",
+                  }}
+                >
+                  {classroomError}
+                </p>
+              )}
+
+              {!classroomError && classroomId && (
+                <p
+                  style={{
+                    margin: "8px 0 0",
+                    color: "#64748b",
+                    fontSize: "13px",
+                  }}
+                >
+                  Attendance will be restricted to the selected
+                  classroom's registered GPS radius.
+                </p>
+              )}
             </div>
 
             {/* Date */}
@@ -288,9 +432,7 @@ function CreateSession() {
               <input
                 type="date"
                 value={date}
-                onChange={(e) =>
-                  setDate(e.target.value)
-                }
+                onChange={(e) => setDate(e.target.value)}
                 required
                 style={{
                   width: "100%",
@@ -332,9 +474,7 @@ function CreateSession() {
                 <input
                   type="time"
                   value={startTime}
-                  onChange={(e) =>
-                    setStartTime(e.target.value)
-                  }
+                  onChange={(e) => setStartTime(e.target.value)}
                   required
                   style={{
                     width: "100%",
@@ -367,9 +507,7 @@ function CreateSession() {
                 <input
                   type="time"
                   value={endTime}
-                  onChange={(e) =>
-                    setEndTime(e.target.value)
-                  }
+                  onChange={(e) => setEndTime(e.target.value)}
                   required
                   style={{
                     width: "100%",
@@ -405,9 +543,7 @@ function CreateSession() {
                 min="1"
                 step="1"
                 value={qrValidity}
-                onChange={(e) =>
-                  setQrValidity(e.target.value)
-                }
+                onChange={(e) => setQrValidity(e.target.value)}
                 required
                 placeholder="Enter validity in minutes"
                 style={{
@@ -428,29 +564,38 @@ function CreateSession() {
                   fontSize: "13px",
                 }}
               >
-                Enter how many minutes the QR code
-                should remain valid.
+                Enter how many minutes the QR code should remain valid.
               </p>
             </div>
 
             {/* Submit */}
             <button
               type="submit"
-              disabled={loading}
+              disabled={
+                loading ||
+                loadingClassrooms ||
+                classrooms.length === 0
+              }
               style={{
                 width: "100%",
                 padding: "14px",
                 border: "none",
                 borderRadius: "9px",
-                background: loading
-                  ? "#94a3b8"
-                  : "#2563eb",
+                background:
+                  loading ||
+                  loadingClassrooms ||
+                  classrooms.length === 0
+                    ? "#94a3b8"
+                    : "#2563eb",
                 color: "#ffffff",
                 fontSize: "16px",
                 fontWeight: "600",
-                cursor: loading
-                  ? "not-allowed"
-                  : "pointer",
+                cursor:
+                  loading ||
+                  loadingClassrooms ||
+                  classrooms.length === 0
+                    ? "not-allowed"
+                    : "pointer",
                 display: "flex",
                 justifyContent: "center",
                 alignItems: "center",
@@ -461,7 +606,11 @@ function CreateSession() {
 
               {loading
                 ? "Creating Session..."
-                : "Start Attendance Session"}
+                : loadingClassrooms
+                  ? "Loading Classrooms..."
+                  : classrooms.length === 0
+                    ? "Register a Classroom First"
+                    : "Start Attendance Session"}
             </button>
           </form>
         </div>

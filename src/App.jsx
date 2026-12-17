@@ -15,6 +15,8 @@ import AttendanceSession from "./pages/AttendanceSession";
 import Students from "./pages/Students";
 import StudentDetails from "./pages/StudentDetails";
 import Reports from "./pages/Reports";
+import Analytics from "./pages/Analytics"; 
+import RegisterClassroom from "./pages/RegisterClassroom";
 
 
 /* =========================
@@ -260,6 +262,16 @@ function App() {
         />
 
         <Route
+  path="/teacher/register-classroom"
+  element={
+    <ProtectedRoute allowedRole="teacher">
+      <RegisterClassroom />
+    </ProtectedRoute>
+  }
+/>
+
+
+        <Route
           path="/teacher/create-session"
           element={
             <ProtectedRoute
@@ -336,6 +348,15 @@ function App() {
             </ProtectedRoute>
           }
         />
+
+        <Route
+  path="/teacher/analytics"
+  element={
+    <ProtectedRoute allowedRole="teacher">
+      <Analytics />
+    </ProtectedRoute>
+  }
+/>
 
       </Routes>
     </BrowserRouter>

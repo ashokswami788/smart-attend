@@ -46,11 +46,10 @@ function StudentDashboard() {
   */
 
   useEffect(() => {
-    if (!user?.id || !token) {
-      setLoading(false);
-      navigate("/login");
-      return;
-    }
+  if (!user?.id || !token) {
+    navigate("/login");
+    return;
+  }
 
     fetch(
       `${API_BASE_URL}/api/attendance/student/${user.id}/details`,
